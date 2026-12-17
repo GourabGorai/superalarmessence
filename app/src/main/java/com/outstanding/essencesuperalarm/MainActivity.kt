@@ -1,0 +1,230 @@
+package com.outstanding.essencesuperalarm
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.outstanding.essencesuperalarm.alarm.AlarmReceiver
+import com.outstanding.essencesuperalarm.alarm.AlarmScheduler
+import com.outstanding.essencesuperalarm.data.model.Alarm
+import com.outstanding.essencesuperalarm.data.model.MissionConfig
+import com.outstanding.essencesuperalarm.data.repository.AlarmRepository
+import com.outstanding.essencesuperalarm.data.repository.RingtoneRepository
+import com.outstanding.essencesuperalarm.ui.screens.AddEditAlarmScreen
+import com.outstanding.essencesuperalarm.ui.screens.MainAlarmScreen
+import com.outstanding.essencesuperalarm.ui.screens.MissionSelectScreen
+import com.outstanding.essencesuperalarm.ui.screens.ObjectScanSelectScreen
+import com.outstanding.essencesuperalarm.ui.screens.RingtoneSelectScreen
+import com.outstanding.essencesuperalarm.ui.theme.EssenceSuperAlarmTheme
+import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
+
+enum class AppScreen {
+    MAIN_LIST,
+    ADD_EDIT_ALARM,
+    MISSION_SELECT,
+    OBJECT_SCAN_SELECT,
+    RINGTONE_SELECT
+}
+
+class MainActivity : ComponentActivity() {
+
+    private lateinit var repository: AlarmRepository
+    private lateinit var ringtoneRepository: RingtoneRepository
+    private lateinit var scheduler: AlarmScheduler
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        repository = AlarmRepository.getInstance(this)
+        ringtoneRepository = RingtoneRepository.getInstance(this)
+        scheduler = AlarmScheduler(this)
+
+        requestRequiredPermissions()
+
+        setContent {
+            EssenceSuperAlarmTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = NothingBlack
+                ) {
+                    EssenceSuperAlarmApp(
+                        repository = repository,
+                        ringtoneRepository = ringtoneRepository,
+                        scheduler = scheduler
+                    )
+                }
+            }
+        }
+    }
+
+    private fun requestRequiredPermissions() {
+        val permissionsToRequest = mutableListOf<String>()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionsToRequest.add(Manifest.permission.CAMERA)
+        }
+
+        if (permissionsToRequest.isNotEmpty()) {
+            ActivityCompat.requestPermissions(
+                this,
+                permissionsToRequest.toTypedArray(),
+                101
+            )
+        }
+    }
+}
+
+@Composable
+fun EssenceSuperAlarmApp(
+    repository: AlarmRepository,
+    ringtoneRepository: RingtoneRepository,
+    scheduler: AlarmScheduler
+) {
+    var currentScreen by remember { mutableStateOf(AppScreen.MAIN_LIST) }
+    var editingAlarm by remember { mutableStateOf<Alarm?>(null) }
+    var currentDraftAlarm by remember { mutableStateOf<Alarm?>(null) }
+
+    val alarms by repository.alarms.collectAsState()
+    val customRingtones by ringtoneRepository.customRingtones.collectAsState()
+
+    when (currentScreen) {
+        AppScreen.MAIN_LIST -> {
+            MainAlarmScreen(
+                alarms = alarms,
+                onToggleAlarm = { id, isEnabled ->
+                    repository.toggleAlarm(id, isEnabled)
+                    val alarm = repository.getAlarmById(id)
+                    alarm?.let {
+                        if (isEnabled) scheduler.schedule(it) else scheduler.cancel(it.id)
+                    }
+                },
+                onDeleteAlarm = { id ->
+                    scheduler.cancel(id)
+                    repository.deleteAlarm(id)
+                },
+                onAlarmClicked = { alarm ->
+                    editingAlarm = alarm
+                    currentDraftAlarm = alarm
+                    currentScreen = AppScreen.ADD_EDIT_ALARM
+                },
+                onAddAlarmClicked = {
+                    editingAlarm = null
+                    currentDraftAlarm = Alarm()
+                    currentScreen = AppScreen.ADD_EDIT_ALARM
+                }
+            )
+        }
+
+        AppScreen.ADD_EDIT_ALARM -> {
+            AddEditAlarmScreen(
+                initialAlarm = currentDraftAlarm,
+                onSaveAlarm = { savedAlarm ->
+                    repository.addOrUpdateAlarm(savedAlarm)
+                    if (savedAlarm.isEnabled) {
+                        scheduler.schedule(savedAlarm)
+                    } else {
+                        scheduler.cancel(savedAlarm.id)
+                    }
+                    currentScreen = AppScreen.MAIN_LIST
+                },
+                onNavigateToMissionSelect = {
+                    currentScreen = AppScreen.MISSION_SELECT
+                },
+                onNavigateToRingtoneSelect = {
+                    currentScreen = AppScreen.RINGTONE_SELECT
+                },
+                onBackClicked = {
+                    currentScreen = AppScreen.MAIN_LIST
+                }
+            )
+        }
+
+        AppScreen.MISSION_SELECT -> {
+            MissionSelectScreen(
+                currentMission = currentDraftAlarm?.missionConfig ?: MissionConfig(),
+                onMissionSelected = { selectedConfig ->
+                    currentDraftAlarm = currentDraftAlarm?.copy(missionConfig = selectedConfig)
+                    currentScreen = AppScreen.ADD_EDIT_ALARM
+                },
+                onNavigateToObjectScanSelect = {
+                    currentScreen = AppScreen.OBJECT_SCAN_SELECT
+                },
+                onBackClicked = {
+                    currentScreen = AppScreen.ADD_EDIT_ALARM
+                }
+            )
+        }
+
+        AppScreen.OBJECT_SCAN_SELECT -> {
+            ObjectScanSelectScreen(
+                currentSelectedObject = currentDraftAlarm?.missionConfig?.targetObject ?: "Coffee",
+                onObjectSelected = { selectedObj ->
+                    val updatedConfig = (currentDraftAlarm?.missionConfig ?: MissionConfig()).copy(
+                        type = com.outstanding.essencesuperalarm.data.model.MissionType.OBJECT_SCAN,
+                        targetObject = selectedObj
+                    )
+                    currentDraftAlarm = currentDraftAlarm?.copy(missionConfig = updatedConfig)
+                    currentScreen = AppScreen.ADD_EDIT_ALARM
+                },
+                onBackClicked = {
+                    currentScreen = AppScreen.MISSION_SELECT
+                }
+            )
+        }
+
+        AppScreen.RINGTONE_SELECT -> {
+            RingtoneSelectScreen(
+                currentRingtoneName = currentDraftAlarm?.ringtoneName ?: "Nothing Ringtone 01",
+                currentRingtoneUri = currentDraftAlarm?.ringtoneUri ?: "default",
+                customRingtones = customRingtones,
+                onAddCustomSound = { uri ->
+                    val addedSound = ringtoneRepository.addCustomSoundFromUri(uri)
+                    if (addedSound != null) {
+                        currentDraftAlarm = currentDraftAlarm?.copy(
+                            ringtoneName = addedSound.name,
+                            ringtoneUri = addedSound.uriOrPath
+                        )
+                    }
+                },
+                onDeleteCustomSound = { id ->
+                    ringtoneRepository.deleteCustomRingtone(id)
+                },
+                onRingtoneSelected = { name, uriOrPath ->
+                    currentDraftAlarm = currentDraftAlarm?.copy(
+                        ringtoneName = name,
+                        ringtoneUri = uriOrPath
+                    )
+                    currentScreen = AppScreen.ADD_EDIT_ALARM
+                },
+                onBackClicked = {
+                    currentScreen = AppScreen.ADD_EDIT_ALARM
+                }
+            )
+        }
+    }
+}
