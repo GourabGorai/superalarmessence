@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -12,6 +13,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -289,9 +294,20 @@ fun ObjectScanPreviewScreen(
                 val labeler = remember { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
                 val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
                 var boundCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+                var boundCamera by remember { mutableStateOf<Camera?>(null) }
+                var hasFlash by remember { mutableStateOf(false) }
+                var isTorchOn by remember { mutableStateOf(false) }
+
+                LaunchedEffect(scanSuccess) {
+                    if (scanSuccess && isTorchOn) {
+                        isTorchOn = false
+                        boundCamera?.cameraControl?.enableTorch(false)
+                    }
+                }
 
                 DisposableEffect(Unit) {
                     onDispose {
+                        boundCamera?.cameraControl?.enableTorch(false)
                         boundCameraProvider?.unbindAll()
                         labeler.close()
                         cameraExecutor.shutdown()
@@ -371,12 +387,17 @@ fun ObjectScanPreviewScreen(
                                     }
 
                                     cameraProvider.unbindAll()
-                                    cameraProvider.bindToLifecycle(
+                                    val camera = cameraProvider.bindToLifecycle(
                                         lifecycleOwner,
                                         CameraSelector.DEFAULT_BACK_CAMERA,
                                         preview,
                                         imageAnalysis
                                     )
+                                    boundCamera = camera
+                                    hasFlash = camera.cameraInfo.hasFlashUnit()
+                                    if (hasFlash && isTorchOn) {
+                                        camera.cameraControl.enableTorch(true)
+                                    }
                                 } catch (e: Exception) {
                                     liveDetectionText = "Camera unavailable: ${e.localizedMessage ?: "Error"}"
                                 }
@@ -385,6 +406,52 @@ fun ObjectScanPreviewScreen(
                         },
                         modifier = Modifier.fillMaxSize()
                     )
+
+                    // Flashlight Toggle Overlay (for dark environments)
+                    if (!scanSuccess) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(12.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(
+                                    if (isTorchOn) NothingRedAccent
+                                    else Color.Black.copy(alpha = 0.7f)
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isTorchOn) NothingTextWhite.copy(alpha = 0.8f)
+                                    else NothingBorder,
+                                    shape = RoundedCornerShape(20.dp)
+                                )
+                                .clickable(enabled = hasFlash) {
+                                    val nextState = !isTorchOn
+                                    isTorchOn = nextState
+                                    boundCamera?.cameraControl?.enableTorch(nextState)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isTorchOn) Icons.Default.FlashlightOn else Icons.Default.FlashlightOff,
+                                contentDescription = if (isTorchOn) "Turn flashlight off" else "Turn flashlight on",
+                                tint = if (hasFlash) NothingTextWhite else NothingTextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = when {
+                                    !hasFlash -> "NO FLASH"
+                                    isTorchOn -> "FLASH ON"
+                                    else -> "FLASH"
+                                },
+                                color = if (hasFlash) NothingTextWhite else NothingTextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
 
                     // Bottom Live Status Overlay inside camera frame
                     if (!scanSuccess) {

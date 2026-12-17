@@ -5,9 +5,9 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -40,6 +40,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.PhonelinkRing
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,6 +82,7 @@ import androidx.core.content.ContextCompat
 import com.outstanding.essencesuperalarm.data.model.MissionConfig
 import com.outstanding.essencesuperalarm.data.model.MissionType
 import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
+import com.outstanding.essencesuperalarm.ui.theme.NothingBorder
 import com.outstanding.essencesuperalarm.ui.theme.NothingCardBg
 import com.outstanding.essencesuperalarm.ui.theme.NothingDarkSurface
 import com.outstanding.essencesuperalarm.ui.theme.NothingRedAccent
@@ -631,9 +634,23 @@ fun ObjectScanMissionView(
 
     val labeler = remember { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    var boundCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var boundCamera by remember { mutableStateOf<Camera?>(null) }
+    var hasFlash by remember { mutableStateOf(false) }
+    var isTorchOn by remember { mutableStateOf(false) }
+
+    LaunchedEffect(scanSuccess) {
+        if (scanSuccess && isTorchOn) {
+            isTorchOn = false
+            boundCamera?.cameraControl?.enableTorch(false)
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
+            boundCamera?.cameraControl?.enableTorch(false)
+            boundCameraProvider?.unbindAll()
+            labeler.close()
             cameraExecutor.shutdown()
         }
     }
@@ -733,12 +750,18 @@ fun ObjectScanMissionView(
 
                             val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
                             cameraProvider.unbindAll()
-                            cameraProvider.bindToLifecycle(
+                            boundCameraProvider = cameraProvider
+                            val camera = cameraProvider.bindToLifecycle(
                                 lifecycleOwner,
                                 cameraSelector,
                                 preview,
                                 imageAnalysis
                             )
+                            boundCamera = camera
+                            hasFlash = camera.cameraInfo.hasFlashUnit()
+                            if (hasFlash && isTorchOn) {
+                                camera.cameraControl.enableTorch(true)
+                            }
                         } catch (e: Exception) {
                             e.printStackTrace()
                         }
@@ -747,6 +770,52 @@ fun ObjectScanMissionView(
                 },
                 modifier = Modifier.fillMaxSize()
             )
+
+            // Flashlight Toggle Overlay (for dark environments)
+            if (!scanSuccess) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(
+                            if (isTorchOn) NothingRedAccent
+                            else Color.Black.copy(alpha = 0.7f)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (isTorchOn) NothingTextWhite.copy(alpha = 0.8f)
+                            else NothingBorder,
+                            shape = RoundedCornerShape(20.dp)
+                        )
+                        .clickable(enabled = hasFlash) {
+                            val nextState = !isTorchOn
+                            isTorchOn = nextState
+                            boundCamera?.cameraControl?.enableTorch(nextState)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (isTorchOn) Icons.Default.FlashlightOn else Icons.Default.FlashlightOff,
+                        contentDescription = if (isTorchOn) "Turn flashlight off" else "Turn flashlight on",
+                        tint = if (hasFlash) NothingTextWhite else NothingTextSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = when {
+                            !hasFlash -> "NO FLASH"
+                            isTorchOn -> "FLASH ON"
+                            else -> "FLASH"
+                        },
+                        color = if (hasFlash) NothingTextWhite else NothingTextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
 
             // Auto-detect status banner overlay
             Box(

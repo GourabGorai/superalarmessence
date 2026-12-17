@@ -1,10 +1,16 @@
 package com.outstanding.essencesuperalarm
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.outstanding.essencesuperalarm.alarm.AlarmReceiver
 import com.outstanding.essencesuperalarm.alarm.AlarmScheduler
 import com.outstanding.essencesuperalarm.data.model.Alarm
 import com.outstanding.essencesuperalarm.data.model.MissionConfig
@@ -45,6 +50,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var repository: AlarmRepository
     private lateinit var ringtoneRepository: RingtoneRepository
     private lateinit var scheduler: AlarmScheduler
+    private var canUseFullScreenIntent by mutableStateOf(true)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,6 +61,7 @@ class MainActivity : ComponentActivity() {
         scheduler = AlarmScheduler(this)
 
         requestRequiredPermissions()
+        refreshFullScreenIntentPermission()
 
         setContent {
             EssenceSuperAlarmTheme {
@@ -65,9 +72,43 @@ class MainActivity : ComponentActivity() {
                     EssenceSuperAlarmApp(
                         repository = repository,
                         ringtoneRepository = ringtoneRepository,
-                        scheduler = scheduler
+                        scheduler = scheduler,
+                        needsFullScreenPermission = !canUseFullScreenIntent,
+                        onRequestFullScreenPermission = { openFullScreenIntentSettings() }
                     )
                 }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshFullScreenIntentPermission()
+    }
+
+    private fun refreshFullScreenIntentPermission() {
+        canUseFullScreenIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.canUseFullScreenIntent()
+        } else {
+            true
+        }
+    }
+
+    private fun openFullScreenIntentSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
+            } catch (_: Exception) {
+                val fallback = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(fallback)
             }
         }
     }
@@ -103,7 +144,9 @@ class MainActivity : ComponentActivity() {
 fun EssenceSuperAlarmApp(
     repository: AlarmRepository,
     ringtoneRepository: RingtoneRepository,
-    scheduler: AlarmScheduler
+    scheduler: AlarmScheduler,
+    needsFullScreenPermission: Boolean = false,
+    onRequestFullScreenPermission: () -> Unit = {}
 ) {
     var currentScreen by remember { mutableStateOf(AppScreen.MAIN_LIST) }
     var editingAlarm by remember { mutableStateOf<Alarm?>(null) }
@@ -112,10 +155,22 @@ fun EssenceSuperAlarmApp(
     val alarms by repository.alarms.collectAsState()
     val customRingtones by ringtoneRepository.customRingtones.collectAsState()
 
+    BackHandler(enabled = currentScreen != AppScreen.MAIN_LIST) {
+        currentScreen = when (currentScreen) {
+            AppScreen.MAIN_LIST -> AppScreen.MAIN_LIST
+            AppScreen.ADD_EDIT_ALARM -> AppScreen.MAIN_LIST
+            AppScreen.MISSION_SELECT -> AppScreen.ADD_EDIT_ALARM
+            AppScreen.OBJECT_SCAN_SELECT -> AppScreen.MISSION_SELECT
+            AppScreen.RINGTONE_SELECT -> AppScreen.ADD_EDIT_ALARM
+        }
+    }
+
     when (currentScreen) {
         AppScreen.MAIN_LIST -> {
             MainAlarmScreen(
                 alarms = alarms,
+                needsFullScreenPermission = needsFullScreenPermission,
+                onRequestFullScreenPermission = onRequestFullScreenPermission,
                 onToggleAlarm = { id, isEnabled ->
                     repository.toggleAlarm(id, isEnabled)
                     val alarm = repository.getAlarmById(id)
@@ -143,6 +198,9 @@ fun EssenceSuperAlarmApp(
         AppScreen.ADD_EDIT_ALARM -> {
             AddEditAlarmScreen(
                 initialAlarm = currentDraftAlarm,
+                onDraftUpdated = { draft ->
+                    currentDraftAlarm = draft
+                },
                 onSaveAlarm = { savedAlarm ->
                     repository.addOrUpdateAlarm(savedAlarm)
                     if (savedAlarm.isEnabled) {

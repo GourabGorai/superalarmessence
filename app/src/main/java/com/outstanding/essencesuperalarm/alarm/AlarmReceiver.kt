@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.outstanding.essencesuperalarm.AlarmRingingActivity
 
@@ -13,28 +14,46 @@ class AlarmReceiver : BroadcastReceiver() {
         val alarmLabel = intent.getStringExtra(AlarmScheduler.EXTRA_ALARM_LABEL) ?: "Alarm"
         val isReAlarm = intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_RE_ALARM, false)
 
-        // 1. Start foreground AlarmService to play ringtone & vibration
-        val serviceIntent = Intent(context, AlarmService::class.java).apply {
-            action = AlarmService.ACTION_START_ALARM
-            putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)
-            putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, alarmLabel)
-            putExtra(AlarmScheduler.EXTRA_IS_RE_ALARM, isReAlarm)
-        }
+        // Keep CPU awake briefly while handing off to foreground AlarmService
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val wakeLock = powerManager?.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "EssenceSuperAlarm:AlarmReceiverWakeLock"
+        )
+        wakeLock?.acquire(10_000L)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ContextCompat.startForegroundService(context, serviceIntent)
-        } else {
-            context.startService(serviceIntent)
-        }
+        try {
+            // 1. Start foreground AlarmService to play ringtone, vibrate, and fire full-screen alarm intent
+            val serviceIntent = Intent(context, AlarmService::class.java).apply {
+                action = AlarmService.ACTION_START_ALARM
+                putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)
+                putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, alarmLabel)
+                putExtra(AlarmScheduler.EXTRA_IS_RE_ALARM, isReAlarm)
+            }
 
-        // 2. Launch full screen AlarmRingingActivity
-        val activityIntent = Intent(context, AlarmRingingActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ContextCompat.startForegroundService(context, serviceIntent)
+            } else {
+                context.startService(serviceIntent)
+            }
+
+            // 2. Also attempt direct launch for unlocked/exempt states (safe fallback alongside fullScreenIntent)
+            val activityIntent = Intent(context, AlarmRingingActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)
-            putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, alarmLabel)
+                putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)
+                putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, alarmLabel)
+            }
+            try {
+                context.startActivity(activityIntent)
+            } catch (_: Exception) {
+                // Background activity launch may be restricted on Android 10+; AlarmService fullScreenIntent handles lock screen
+            }
+        } finally {
+            if (wakeLock?.isHeld == true) {
+                wakeLock.release()
+            }
         }
-        context.startActivity(activityIntent)
     }
 }

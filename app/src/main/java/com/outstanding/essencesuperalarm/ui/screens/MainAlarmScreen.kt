@@ -23,9 +23,12 @@ import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.HourglassBottom
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -66,6 +69,8 @@ import com.outstanding.essencesuperalarm.ui.theme.NothingTextWhite
 @Composable
 fun MainAlarmScreen(
     alarms: List<Alarm>,
+    needsFullScreenPermission: Boolean = false,
+    onRequestFullScreenPermission: () -> Unit = {},
     onToggleAlarm: (String, Boolean) -> Unit,
     onDeleteAlarm: (String) -> Unit,
     onAlarmClicked: (Alarm) -> Unit,
@@ -107,6 +112,8 @@ fun MainAlarmScreen(
             when (selectedTab) {
                 0 -> AlarmListContent(
                     alarms = alarms,
+                    needsFullScreenPermission = needsFullScreenPermission,
+                    onRequestFullScreenPermission = onRequestFullScreenPermission,
                     onToggleAlarm = onToggleAlarm,
                     onDeleteAlarm = onDeleteAlarm,
                     onAlarmClicked = onAlarmClicked
@@ -122,6 +129,8 @@ fun MainAlarmScreen(
 @Composable
 fun AlarmListContent(
     alarms: List<Alarm>,
+    needsFullScreenPermission: Boolean,
+    onRequestFullScreenPermission: () -> Unit,
     onToggleAlarm: (String, Boolean) -> Unit,
     onDeleteAlarm: (String) -> Unit,
     onAlarmClicked: (Alarm) -> Unit
@@ -150,6 +159,62 @@ fun AlarmListContent(
                     contentDescription = "Settings",
                     tint = NothingTextWhite
                 )
+            }
+        }
+
+        if (needsFullScreenPermission) {
+            Spacer(modifier = Modifier.height(14.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = NothingDarkSurface),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.NotificationsActive,
+                            contentDescription = null,
+                            tint = NothingRedAccent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Allow Lock-Screen Alarms",
+                                color = NothingTextWhite,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Enable full-screen display so alarms & missions open over the lock screen.",
+                                color = NothingTextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Button(
+                        onClick = onRequestFullScreenPermission,
+                        colors = ButtonDefaults.buttonColors(containerColor = NothingRedAccent),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = "Allow",
+                            color = NothingTextWhite,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
         }
 
