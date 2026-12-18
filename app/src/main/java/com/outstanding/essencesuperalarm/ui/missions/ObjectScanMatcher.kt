@@ -1,9 +1,15 @@
 package com.outstanding.essencesuperalarm.ui.missions
 
+import com.google.mlkit.vision.label.ImageLabel
 import com.outstanding.essencesuperalarm.data.model.ScanObjectDefaults
 import com.outstanding.essencesuperalarm.data.model.ScanObjectItem
 
 object ObjectScanMatcher {
+
+    const val MIN_MATCH_CONFIDENCE = 0.65f
+    const val REQUIRED_CONSECUTIVE_FRAMES = 3
+
+    private val NON_ALPHANUMERIC_REGEX = Regex("[^a-z0-9]+")
 
     fun findScanObjectItem(target: String): ScanObjectItem? {
         return ScanObjectDefaults.objects.firstOrNull {
@@ -12,85 +18,131 @@ object ObjectScanMatcher {
         }
     }
 
+    fun findBestMatch(
+        target: String,
+        labels: List<ImageLabel>,
+        minConfidence: Float = MIN_MATCH_CONFIDENCE
+    ): ImageLabel? {
+        return labels
+            .filter { it.confidence >= minConfidence && isTargetMatched(target, it.text) }
+            .maxByOrNull { it.confidence }
+    }
+
     fun isTargetMatched(target: String, detectedLabel: String): Boolean {
-        val t = target.trim().lowercase()
-        val l = detectedLabel.trim().lowercase()
+        val t = normalize(target)
+        val l = normalize(detectedLabel)
         if (t.isEmpty() || l.isEmpty()) return false
 
-        if (l.contains(t) || t.contains(l)) return true
+        val synonyms = synonymsForTarget(t)
+        return synonyms.any { candidate -> containsWholePhrase(l, candidate) }
+    }
 
-        val synonyms = when {
-            t.contains("bag") -> listOf(
-                "bag", "handbag", "backpack", "luggage", "suitcase",
-                "purse", "briefcase", "tote", "satchel", "duffel"
+    private fun normalize(value: String): String {
+        return value
+            .trim()
+            .lowercase()
+            .replace(NON_ALPHANUMERIC_REGEX, " ")
+            .trim()
+    }
+
+    private fun containsWholePhrase(detectedNormalized: String, candidateNormalized: String): Boolean {
+        if (candidateNormalized.isEmpty()) return false
+        if (detectedNormalized == candidateNormalized) return true
+        return " $detectedNormalized ".contains(" $candidateNormalized ")
+    }
+
+    private fun synonymsForTarget(normalizedTarget: String): List<String> {
+        return when {
+            containsWholePhrase(normalizedTarget, "bag") -> listOf(
+                "bag", "bags", "handbag", "handbags", "backpack", "backpacks",
+                "rucksack", "knapsack", "school bag", "shoulder bag", "tote bag",
+                "tote", "messenger bag", "duffel bag", "duffel", "satchel",
+                "briefcase", "purse", "luggage", "baggage", "suitcase",
+                "carry on", "gym bag", "travel bag", "shopping bag",
+                "plastic bag", "paper bag", "sling bag", "waist bag", "fanny pack"
             )
-            t.contains("bathroom") -> listOf(
-                "bathroom", "bathtub", "tub", "shower", "toilet",
-                "sink", "washbasin", "plumbing", "tile"
+            containsWholePhrase(normalizedTarget, "bathroom") -> listOf(
+                "bathroom", "bathtub", "tub", "shower", "toilet", "washbasin", "sink"
             )
-            t.contains("bicycle") -> listOf(
-                "bicycle", "bike", "cycle", "wheel", "pedal", "handlebar"
+            containsWholePhrase(normalizedTarget, "bicycle") -> listOf(
+                "bicycle", "bicycles", "bike", "cycle", "mountain bike",
+                "road bike", "bicycle wheel", "handlebar", "bicycle helmet"
             )
-            t.contains("car") || t.contains("vehicle") -> listOf(
-                "car", "vehicle", "automobile", "sedan", "suv", "wheel", "tire", "windshield"
+            containsWholePhrase(normalizedTarget, "car") || containsWholePhrase(normalizedTarget, "vehicle") -> listOf(
+                "car", "cars", "vehicle", "automobile", "sedan", "suv",
+                "hatchback", "coupe", "minivan", "taxi", "sports car",
+                "motor vehicle", "car wheel", "windshield"
             )
-            t.contains("cat") -> listOf(
-                "cat", "pet", "feline", "kitten", "whiskers", "animal", "mammal"
+            containsWholePhrase(normalizedTarget, "cat") -> listOf(
+                "cat", "cats", "kitten", "feline", "tabby", "domestic cat"
             )
-            t.contains("chair") -> listOf(
-                "chair", "stool", "seat", "furniture", "armchair", "office chair"
+            containsWholePhrase(normalizedTarget, "chair") -> listOf(
+                "chair", "chairs", "armchair", "office chair", "swivel chair",
+                "rocking chair", "folding chair", "stool", "bar stool",
+                "dining chair", "high chair"
             )
-            t.contains("coffee") -> listOf(
-                "coffee", "cup", "mug", "drink", "beverage", "espresso",
-                "tableware", "coffeemaker", "caffeine", "latte", "tea"
+            containsWholePhrase(normalizedTarget, "coffee") -> listOf(
+                "coffee", "coffee cup", "espresso", "latte", "cappuccino",
+                "caffeine", "coffeemaker", "coffee maker", "mug", "cup", "cafe"
             )
-            t.contains("laptop") -> listOf(
-                "laptop", "computer", "keyboard", "notebook", "display",
-                "screen", "monitor", "gadget", "electronics"
+            containsWholePhrase(normalizedTarget, "laptop") -> listOf(
+                "laptop", "laptops", "notebook computer", "personal computer",
+                "computer", "computer keyboard", "keyboard", "netbook"
             )
-            t.contains("couch") -> listOf(
-                "couch", "sofa", "armchair", "furniture", "loveseat", "cushion", "seat"
+            containsWholePhrase(normalizedTarget, "couch") -> listOf(
+                "couch", "sofa", "loveseat", "settee", "chesterfield",
+                "sofa bed", "studio couch"
             )
-            t.contains("cup") -> listOf(
-                "cup", "glass", "mug", "drink", "beverage", "tableware", "tumbler", "drinkware"
+            containsWholePhrase(normalizedTarget, "cup") -> listOf(
+                "cup", "cups", "glass", "mug", "tumbler", "drinkware",
+                "coffee cup", "teacup", "goblet", "drinking glass"
             )
-            t.contains("dog") -> listOf(
-                "dog", "pet", "canine", "puppy", "animal", "hound", "mammal"
+            containsWholePhrase(normalizedTarget, "dog") -> listOf(
+                "dog", "dogs", "puppy", "canine", "hound", "domestic dog"
             )
-            t.contains("flower") -> listOf(
-                "flower", "petal", "rose", "blossom", "plant", "flora", "bouquet", "vase"
+            containsWholePhrase(normalizedTarget, "flower") -> listOf(
+                "flower", "flowers", "petal", "rose", "blossom", "bouquet",
+                "wildflower", "floral", "daisy", "tulip", "sunflower",
+                "lotus", "hibiscus", "lily"
             )
-            t.contains("kitchen") -> listOf(
-                "kitchen", "stove", "oven", "refrigerator", "fridge", "microwave",
-                "countertop", "cookware", "pan", "pot", "utensil", "appliance", "kitchenware"
+            containsWholePhrase(normalizedTarget, "kitchen") -> listOf(
+                "kitchen", "stove", "oven", "gas stove", "refrigerator",
+                "fridge", "microwave", "countertop", "cookware", "frying pan",
+                "kitchenware", "sink"
             )
-            t.contains("newspaper") || t.contains("book") -> listOf(
-                "newspaper", "book", "publication", "paper", "reading", "magazine", "document", "text"
+            containsWholePhrase(normalizedTarget, "newspaper") || containsWholePhrase(normalizedTarget, "book") -> listOf(
+                "newspaper", "newspapers", "book", "books", "magazine",
+                "publication", "journal", "comic book", "paperback", "hardcover"
             )
-            t.contains("piano") -> listOf(
-                "piano", "keyboard", "musical instrument", "organ", "music", "instrument"
+            containsWholePhrase(normalizedTarget, "piano") -> listOf(
+                "piano", "grand piano", "upright piano", "digital piano",
+                "keyboard", "musical keyboard", "organ", "musical instrument"
             )
-            t.contains("plant") -> listOf(
-                "plant", "houseplant", "flower", "pot", "flora", "leaf", "vase", "foliage", "herb"
+            containsWholePhrase(normalizedTarget, "plant") -> listOf(
+                "plant", "plants", "houseplant", "potted plant", "leaf",
+                "foliage", "fern", "shrub", "herb", "succulent", "cactus",
+                "bonsai", "flora", "flower"
             )
-            t.contains("shoe") -> listOf(
-                "shoe", "footwear", "sneaker", "boot", "cleat", "sandal"
+            containsWholePhrase(normalizedTarget, "shoe") -> listOf(
+                "shoe", "shoes", "footwear", "sneaker", "sneakers",
+                "boot", "boots", "cleat", "sandal", "sandals", "running shoe"
             )
-            t.contains("sink") -> listOf(
-                "sink", "faucet", "tap", "washbasin", "basin", "plumbing", "bathroom", "kitchen"
+            containsWholePhrase(normalizedTarget, "sink") -> listOf(
+                "sink", "sinks", "faucet", "tap", "washbasin", "basin"
             )
-            t.contains("stairs") -> listOf(
-                "stairs", "staircase", "step", "steps", "handrail", "banister", "stairway"
+            containsWholePhrase(normalizedTarget, "stairs") -> listOf(
+                "stairs", "staircase", "stairway", "stair", "step", "steps",
+                "handrail", "banister"
             )
-            t.contains("tv") -> listOf(
-                "television", "display", "screen", "monitor", "tv", "electronics"
+            containsWholePhrase(normalizedTarget, "tv") -> listOf(
+                "tv", "television", "flat panel display", "computer monitor",
+                "monitor", "television set"
             )
-            t.contains("bear") -> listOf(
-                "teddy bear", "bear", "toy", "plush", "stuffed toy", "doll"
+            containsWholePhrase(normalizedTarget, "bear") -> listOf(
+                "teddy bear", "stuffed toy", "plush", "plush toy",
+                "bear", "stuffed animal"
             )
-            else -> listOf(t)
+            else -> listOf(normalizedTarget)
         }
-
-        return synonyms.any { l.contains(it) || it.contains(l) }
     }
 }

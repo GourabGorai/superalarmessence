@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.NotificationsActive
@@ -71,6 +72,7 @@ fun MainAlarmScreen(
     alarms: List<Alarm>,
     needsFullScreenPermission: Boolean = false,
     onRequestFullScreenPermission: () -> Unit = {},
+    onDismissFullScreenPermission: () -> Unit = {},
     onToggleAlarm: (String, Boolean) -> Unit,
     onDeleteAlarm: (String) -> Unit,
     onAlarmClicked: (Alarm) -> Unit,
@@ -114,6 +116,7 @@ fun MainAlarmScreen(
                     alarms = alarms,
                     needsFullScreenPermission = needsFullScreenPermission,
                     onRequestFullScreenPermission = onRequestFullScreenPermission,
+                    onDismissFullScreenPermission = onDismissFullScreenPermission,
                     onToggleAlarm = onToggleAlarm,
                     onDeleteAlarm = onDeleteAlarm,
                     onAlarmClicked = onAlarmClicked
@@ -131,6 +134,7 @@ fun AlarmListContent(
     alarms: List<Alarm>,
     needsFullScreenPermission: Boolean,
     onRequestFullScreenPermission: () -> Unit,
+    onDismissFullScreenPermission: () -> Unit,
     onToggleAlarm: (String, Boolean) -> Unit,
     onDeleteAlarm: (String) -> Unit,
     onAlarmClicked: (Alarm) -> Unit
@@ -201,7 +205,7 @@ fun AlarmListContent(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Button(
                         onClick = onRequestFullScreenPermission,
                         colors = ButtonDefaults.buttonColors(containerColor = NothingRedAccent),
@@ -212,6 +216,17 @@ fun AlarmListContent(
                             color = NothingTextWhite,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismissFullScreenPermission,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Dismiss lock-screen permission prompt",
+                            tint = NothingTextSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -29,6 +30,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,15 +57,19 @@ import com.outstanding.essencesuperalarm.ui.theme.NothingTextWhite
 @Composable
 fun ObjectScanSelectScreen(
     currentSelectedObject: String,
-    onObjectSelected: (String) -> Unit,
+    currentSavePhotoToGallery: Boolean = false,
+    onObjectSelected: (String, Boolean) -> Unit,
     onBackClicked: () -> Unit
 ) {
     var selectedItem by rememberSaveable { mutableStateOf(currentSelectedObject) }
+    var savePhotoToGallery by rememberSaveable { mutableStateOf(currentSavePhotoToGallery) }
     var showPreviewTest by rememberSaveable { mutableStateOf(false) }
 
     if (showPreviewTest) {
         ObjectScanPreviewScreen(
             targetObject = selectedItem,
+            savePhotoToGallery = savePhotoToGallery,
+            onSavePhotoToggle = { savePhotoToGallery = it },
             onBackToObjectScan = { showPreviewTest = false }
         )
         return
@@ -167,9 +174,72 @@ fun ObjectScanSelectScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            // Save Photo to Gallery Toggle Card (On / Off)
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { savePhotoToGallery = !savePhotoToGallery },
+                colors = CardDefaults.cardColors(containerColor = NothingDarkSurface),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoLibrary,
+                            contentDescription = null,
+                            tint = if (savePhotoToGallery) NothingRedAccent else NothingTextSecondary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Save Photo to Gallery",
+                                color = NothingTextWhite,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (savePhotoToGallery) {
+                                    "ON • Saves captured object photo to Pictures"
+                                } else {
+                                    "OFF • Scan without saving photos"
+                                },
+                                color = NothingTextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Switch(
+                        checked = savePhotoToGallery,
+                        onCheckedChange = { savePhotoToGallery = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = NothingTextWhite,
+                            checkedTrackColor = NothingRedAccent,
+                            uncheckedThumbColor = NothingTextSecondary,
+                            uncheckedTrackColor = NothingCardBg
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             // Save Button
             Button(
-                onClick = { onObjectSelected(selectedItem) },
+                onClick = { onObjectSelected(selectedItem, savePhotoToGallery) },
                 colors = ButtonDefaults.buttonColors(containerColor = NothingCardBg),
                 modifier = Modifier
                     .fillMaxWidth()

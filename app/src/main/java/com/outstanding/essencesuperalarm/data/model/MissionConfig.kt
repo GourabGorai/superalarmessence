@@ -24,13 +24,17 @@ data class MissionConfig(
     val difficulty: String = "Medium", // Easy, Medium, Hard
     val targetCount: Int = 3,         // e.g., 3 math problems, 15 shakes, 5 pushups
     val targetObject: String = "Coffee", // for Object Scan
+    val saveScannedPhotoToGallery: Boolean = false, // save object scan photo to gallery
     val customText: String = ""       // optional custom qr code or text
 ) {
     fun getSummaryText(): String {
         return when (type) {
             MissionType.NONE -> "No Mission"
             MissionType.MATH -> "Math • $targetCount problems ($difficulty)"
-            MissionType.OBJECT_SCAN -> "Object Scan • $targetObject"
+            MissionType.OBJECT_SCAN -> {
+                if (saveScannedPhotoToGallery) "Object Scan • $targetObject (Save Photo)"
+                else "Object Scan • $targetObject"
+            }
             MissionType.PUSH_UP -> "Push-Up • $targetCount reps"
             MissionType.TYPING -> "Typing • $difficulty"
             MissionType.MEMORY -> "Memory • $difficulty"

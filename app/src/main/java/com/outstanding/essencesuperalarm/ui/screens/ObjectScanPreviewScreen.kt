@@ -8,9 +8,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +35,8 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +73,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
+import com.outstanding.essencesuperalarm.ui.missions.GalleryPhotoSaver
 import com.outstanding.essencesuperalarm.ui.missions.ObjectScanMatcher
 import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
 import com.outstanding.essencesuperalarm.ui.theme.NothingBorder
@@ -78,12 +84,15 @@ import com.outstanding.essencesuperalarm.ui.theme.NothingTextSecondary
 import com.outstanding.essencesuperalarm.ui.theme.NothingTextWhite
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 private val PreviewSuccessGreen = Color(0xFF4CAF50)
 
 @Composable
 fun ObjectScanPreviewScreen(
     targetObject: String,
+    savePhotoToGallery: Boolean = false,
+    onSavePhotoToggle: (Boolean) -> Unit = {},
     onBackToObjectScan: () -> Unit
 ) {
     BackHandler(onBack = onBackToObjectScan)
@@ -112,8 +121,12 @@ fun ObjectScanPreviewScreen(
     var matchedLabel by remember { mutableStateOf("") }
     var matchedConfidence by remember { mutableFloatStateOf(0f) }
     var liveDetectionText by remember { mutableStateOf("Point camera at ${targetObject.lowercase()}...") }
+    var photoSaveStatus by remember { mutableStateOf<String?>(null) }
+    var isCapturingPhoto by remember { mutableStateOf(false) }
 
+    val currentSaveEnabled by rememberUpdatedState(savePhotoToGallery)
     val isDetectedFlag = remember { AtomicBoolean(false) }
+    val matchStreakCounter = remember { AtomicInteger(0) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -290,13 +303,40 @@ fun ObjectScanPreviewScreen(
                     )
                 }
             } else {
-                // Live Camera Preview + ML Kit Object Tracker
+                // Live Camera Preview + ML Kit Object Tracker + ImageCapture
                 val labeler = remember { ImageLabeling.getClient(ImageLabelerOptions.DEFAULT_OPTIONS) }
                 val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
                 var boundCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
                 var boundCamera by remember { mutableStateOf<Camera?>(null) }
+                var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
                 var hasFlash by remember { mutableStateOf(false) }
                 var isTorchOn by remember { mutableStateOf(false) }
+
+                fun capturePhoto(markSuccessIfNeeded: Boolean) {
+                    val capture = imageCapture ?: return
+                    if (isCapturingPhoto) return
+                    isCapturingPhoto = true
+                    photoSaveStatus = "Saving photo to Gallery..."
+                    GalleryPhotoSaver.captureAndSaveToGallery(
+                        context = context,
+                        imageCapture = capture,
+                        targetObject = targetObject,
+                        onSaved = {
+                            isCapturingPhoto = false
+                            photoSaveStatus = "Photo saved to Pictures/${GalleryPhotoSaver.GALLERY_ALBUM_FOLDER}"
+                            if (markSuccessIfNeeded) {
+                                scanSuccess = true
+                            }
+                        },
+                        onError = { err ->
+                            isCapturingPhoto = false
+                            photoSaveStatus = "Could not save photo: $err"
+                            if (markSuccessIfNeeded) {
+                                scanSuccess = true
+                            }
+                        }
+                    )
+                }
 
                 LaunchedEffect(scanSuccess) {
                     if (scanSuccess && isTorchOn) {
@@ -340,6 +380,11 @@ fun ObjectScanPreviewScreen(
                                         it.setSurfaceProvider(previewView.surfaceProvider)
                                     }
 
+                                    val captureUseCase = ImageCapture.Builder()
+                                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                                        .build()
+                                    imageCapture = captureUseCase
+
                                     val imageAnalysis = ImageAnalysis.Builder()
                                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                                         .build()
@@ -356,18 +401,25 @@ fun ObjectScanPreviewScreen(
                                                 .addOnSuccessListener { labels ->
                                                     if (isDetectedFlag.get()) return@addOnSuccessListener
 
-                                                    val matched = labels.firstOrNull { label ->
-                                                        ObjectScanMatcher.isTargetMatched(targetObject, label.text) &&
-                                                            label.confidence >= 0.5f
-                                                    }
+                                                    val matched = ObjectScanMatcher.findBestMatch(targetObject, labels)
 
                                                     if (matched != null) {
-                                                        if (isDetectedFlag.compareAndSet(false, true)) {
+                                                        val streak = matchStreakCounter.incrementAndGet()
+                                                        liveDetectionText =
+                                                            "Confirming ${matched.text} (${(matched.confidence * 100).toInt()}%) [$streak/${ObjectScanMatcher.REQUIRED_CONSECUTIVE_FRAMES}]"
+                                                        if (streak >= ObjectScanMatcher.REQUIRED_CONSECUTIVE_FRAMES &&
+                                                            isDetectedFlag.compareAndSet(false, true)
+                                                        ) {
                                                             matchedLabel = matched.text
                                                             matchedConfidence = matched.confidence
-                                                            scanSuccess = true
+                                                            if (currentSaveEnabled) {
+                                                                capturePhoto(markSuccessIfNeeded = true)
+                                                            } else {
+                                                                scanSuccess = true
+                                                            }
                                                         }
                                                     } else {
+                                                        matchStreakCounter.set(0)
                                                         liveDetectionText = if (labels.isEmpty()) {
                                                             "No clear object detected yet..."
                                                         } else {
@@ -391,6 +443,7 @@ fun ObjectScanPreviewScreen(
                                         lifecycleOwner,
                                         CameraSelector.DEFAULT_BACK_CAMERA,
                                         preview,
+                                        captureUseCase,
                                         imageAnalysis
                                     )
                                     boundCamera = camera
@@ -407,49 +460,91 @@ fun ObjectScanPreviewScreen(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    // Flashlight Toggle Overlay (for dark environments)
+                    // Top Controls Overlay: Save-to-Gallery Toggle (Left) + Flashlight Toggle (Right)
                     if (!scanSuccess) {
                         Row(
                             modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(12.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(
-                                    if (isTorchOn) NothingRedAccent
-                                    else Color.Black.copy(alpha = 0.7f)
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = if (isTorchOn) NothingTextWhite.copy(alpha = 0.8f)
-                                    else NothingBorder,
-                                    shape = RoundedCornerShape(20.dp)
-                                )
-                                .clickable(enabled = hasFlash) {
-                                    val nextState = !isTorchOn
-                                    isTorchOn = nextState
-                                    boundCamera?.cameraControl?.enableTorch(nextState)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = if (isTorchOn) Icons.Default.FlashlightOn else Icons.Default.FlashlightOff,
-                                contentDescription = if (isTorchOn) "Turn flashlight off" else "Turn flashlight on",
-                                tint = if (hasFlash) NothingTextWhite else NothingTextSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = when {
-                                    !hasFlash -> "NO FLASH"
-                                    isTorchOn -> "FLASH ON"
-                                    else -> "FLASH"
-                                },
-                                color = if (hasFlash) NothingTextWhite else NothingTextSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace
-                            )
+                            // Save to Gallery On/Off Toggle
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(
+                                        if (savePhotoToGallery) PreviewSuccessGreen.copy(alpha = 0.85f)
+                                        else Color.Black.copy(alpha = 0.7f)
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (savePhotoToGallery) NothingTextWhite.copy(alpha = 0.8f)
+                                        else NothingBorder,
+                                        shape = RoundedCornerShape(20.dp)
+                                    )
+                                    .clickable { onSavePhotoToggle(!savePhotoToGallery) }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PhotoLibrary,
+                                    contentDescription = "Toggle save photo to gallery",
+                                    tint = if (savePhotoToGallery) NothingBlack else NothingTextWhite,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (savePhotoToGallery) "SAVE ON" else "SAVE OFF",
+                                    color = if (savePhotoToGallery) NothingBlack else NothingTextWhite,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+
+                            // Flashlight Toggle
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(
+                                        if (isTorchOn) NothingRedAccent
+                                        else Color.Black.copy(alpha = 0.7f)
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isTorchOn) NothingTextWhite.copy(alpha = 0.8f)
+                                        else NothingBorder,
+                                        shape = RoundedCornerShape(20.dp)
+                                    )
+                                    .clickable(enabled = hasFlash) {
+                                        val nextState = !isTorchOn
+                                        isTorchOn = nextState
+                                        boundCamera?.cameraControl?.enableTorch(nextState)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (isTorchOn) Icons.Default.FlashlightOn else Icons.Default.FlashlightOff,
+                                    contentDescription = if (isTorchOn) "Turn flashlight off" else "Turn flashlight on",
+                                    tint = if (hasFlash) NothingTextWhite else NothingTextSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = when {
+                                        !hasFlash -> "NO FLASH"
+                                        isTorchOn -> "FLASH ON"
+                                        else -> "FLASH"
+                                    },
+                                    color = if (hasFlash) NothingTextWhite else NothingTextSecondary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
                         }
                     }
 
@@ -481,8 +576,8 @@ fun ObjectScanPreviewScreen(
                                         fontFamily = FontFamily.Monospace
                                     )
                                     Text(
-                                        text = liveDetectionText,
-                                        color = NothingTextSecondary,
+                                        text = photoSaveStatus ?: liveDetectionText,
+                                        color = if (photoSaveStatus != null) PreviewSuccessGreen else NothingTextSecondary,
                                         fontSize = 11.sp,
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -517,12 +612,26 @@ fun ObjectScanPreviewScreen(
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "Detected \"$matchedLabel\" (${(matchedConfidence * 100).toInt()}% confidence).\nObject tracking is working properly.",
+                                    text = if (matchedLabel.isNotEmpty()) {
+                                        "Detected \"$matchedLabel\" (${(matchedConfidence * 100).toInt()}% confidence).\nObject tracking is working properly."
+                                    } else {
+                                        "Photo captured for future reference."
+                                    },
                                     color = NothingTextSecondary,
                                     fontSize = 13.sp,
                                     textAlign = TextAlign.Center,
                                     lineHeight = 18.sp
                                 )
+                                if (photoSaveStatus != null) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = photoSaveStatus ?: "",
+                                        color = PreviewSuccessGreen,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
                             }
                         }
                     }
@@ -552,17 +661,19 @@ fun ObjectScanPreviewScreen(
 
                     OutlinedButton(
                         onClick = {
+                            matchStreakCounter.set(0)
                             isDetectedFlag.set(false)
                             scanSuccess = false
                             matchedLabel = ""
                             matchedConfidence = 0f
+                            photoSaveStatus = null
                             liveDetectionText = "Point camera at ${targetObject.lowercase()}..."
                         },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(46.dp),
                         shape = RoundedCornerShape(16.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, NothingBorder)
+                        border = BorderStroke(1.dp, NothingBorder)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -579,8 +690,38 @@ fun ObjectScanPreviewScreen(
                         )
                     }
                 } else {
+                    if (savePhotoToGallery) {
+                        Button(
+                            onClick = { capturePhoto(markSuccessIfNeeded = false) },
+                            enabled = !isCapturingPhoto && imageCapture != null,
+                            colors = ButtonDefaults.buttonColors(containerColor = NothingCardBg),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PhotoCamera,
+                                contentDescription = null,
+                                tint = NothingRedAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isCapturingPhoto) "SAVING PHOTO..." else "TAKE & SAVE PHOTO TO GALLERY",
+                                color = NothingTextWhite,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
                     Text(
-                        text = "Live on-device tracking test active. Hold your object steady in front of the camera.",
+                        text = if (savePhotoToGallery) {
+                            "Auto-saves a photo to Gallery on detection, or tap above to save one now."
+                        } else {
+                            "Live on-device tracking test active. Turn SAVE ON to keep a photo in Gallery."
+                        },
                         color = NothingTextSecondary,
                         fontSize = 12.sp,
                         textAlign = TextAlign.Center,

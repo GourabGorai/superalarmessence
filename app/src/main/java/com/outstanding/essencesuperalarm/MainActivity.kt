@@ -1,8 +1,6 @@
 package com.outstanding.essencesuperalarm
 
 import android.Manifest
-import android.app.NotificationManager
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -25,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.outstanding.essencesuperalarm.alarm.AlarmScheduler
+import com.outstanding.essencesuperalarm.alarm.LockScreenPermissionHelper
 import com.outstanding.essencesuperalarm.data.model.Alarm
 import com.outstanding.essencesuperalarm.data.model.MissionConfig
 import com.outstanding.essencesuperalarm.data.repository.AlarmRepository
@@ -50,7 +49,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var repository: AlarmRepository
     private lateinit var ringtoneRepository: RingtoneRepository
     private lateinit var scheduler: AlarmScheduler
-    private var canUseFullScreenIntent by mutableStateOf(true)
+    private var shouldShowFullScreenPrompt by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,8 +72,9 @@ class MainActivity : ComponentActivity() {
                         repository = repository,
                         ringtoneRepository = ringtoneRepository,
                         scheduler = scheduler,
-                        needsFullScreenPermission = !canUseFullScreenIntent,
-                        onRequestFullScreenPermission = { openFullScreenIntentSettings() }
+                        needsFullScreenPermission = shouldShowFullScreenPrompt,
+                        onRequestFullScreenPermission = { openFullScreenIntentSettings() },
+                        onDismissFullScreenPermission = { dismissFullScreenIntentPrompt() }
                     )
                 }
             }
@@ -87,15 +87,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshFullScreenIntentPermission() {
-        canUseFullScreenIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.canUseFullScreenIntent()
-        } else {
-            true
-        }
+        shouldShowFullScreenPrompt = LockScreenPermissionHelper.checkAndSyncShouldPrompt(this)
+    }
+
+    private fun dismissFullScreenIntentPrompt() {
+        LockScreenPermissionHelper.markPromptHandled(this)
+        shouldShowFullScreenPrompt = false
     }
 
     private fun openFullScreenIntentSettings() {
+        LockScreenPermissionHelper.markPromptHandled(this)
+        shouldShowFullScreenPrompt = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             try {
                 val intent = Intent(
@@ -146,7 +148,8 @@ fun EssenceSuperAlarmApp(
     ringtoneRepository: RingtoneRepository,
     scheduler: AlarmScheduler,
     needsFullScreenPermission: Boolean = false,
-    onRequestFullScreenPermission: () -> Unit = {}
+    onRequestFullScreenPermission: () -> Unit = {},
+    onDismissFullScreenPermission: () -> Unit = {}
 ) {
     var currentScreen by remember { mutableStateOf(AppScreen.MAIN_LIST) }
     var editingAlarm by remember { mutableStateOf<Alarm?>(null) }
@@ -171,6 +174,7 @@ fun EssenceSuperAlarmApp(
                 alarms = alarms,
                 needsFullScreenPermission = needsFullScreenPermission,
                 onRequestFullScreenPermission = onRequestFullScreenPermission,
+                onDismissFullScreenPermission = onDismissFullScreenPermission,
                 onToggleAlarm = { id, isEnabled ->
                     repository.toggleAlarm(id, isEnabled)
                     val alarm = repository.getAlarmById(id)
@@ -241,10 +245,12 @@ fun EssenceSuperAlarmApp(
         AppScreen.OBJECT_SCAN_SELECT -> {
             ObjectScanSelectScreen(
                 currentSelectedObject = currentDraftAlarm?.missionConfig?.targetObject ?: "Coffee",
-                onObjectSelected = { selectedObj ->
+                currentSavePhotoToGallery = currentDraftAlarm?.missionConfig?.saveScannedPhotoToGallery ?: false,
+                onObjectSelected = { selectedObj, savePhotoToGallery ->
                     val updatedConfig = (currentDraftAlarm?.missionConfig ?: MissionConfig()).copy(
                         type = com.outstanding.essencesuperalarm.data.model.MissionType.OBJECT_SCAN,
-                        targetObject = selectedObj
+                        targetObject = selectedObj,
+                        saveScannedPhotoToGallery = savePhotoToGallery
                     )
                     currentDraftAlarm = currentDraftAlarm?.copy(missionConfig = updatedConfig)
                     currentScreen = AppScreen.ADD_EDIT_ALARM
