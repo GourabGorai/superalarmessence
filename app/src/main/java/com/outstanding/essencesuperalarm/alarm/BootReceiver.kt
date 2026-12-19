@@ -11,6 +11,7 @@ class BootReceiver : BroadcastReceiver() {
             intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
             val repository = AlarmRepository.getInstance(context)
+            repository.clearExpiredSkipOnce()
             val scheduler = AlarmScheduler(context)
 
             val activeAlarms = repository.alarms.value.filter { it.isEnabled }

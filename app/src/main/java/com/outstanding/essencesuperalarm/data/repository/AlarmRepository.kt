@@ -67,7 +67,20 @@ class AlarmRepository private constructor(context: Context) {
             val type = object : TypeToken<List<Alarm>>() {}.type
             try {
                 val list: List<Alarm> = gson.fromJson(json, type)
-                _alarms.value = list
+                val now = System.currentTimeMillis()
+                var changed = false
+                val cleaned = list.map { alarm ->
+                    if (alarm.skipOnce && alarm.skippedTriggerTimeMs > 0L && alarm.skippedTriggerTimeMs + 60_000L <= now) {
+                        changed = true
+                        alarm.copy(skipOnce = false, skippedTriggerTimeMs = 0L)
+                    } else {
+                        alarm
+                    }
+                }
+                _alarms.value = cleaned
+                if (changed) {
+                    saveAlarmsToPrefs(cleaned)
+                }
             } catch (e: Exception) {
                 _alarms.value = emptyList()
             }
@@ -95,10 +108,60 @@ class AlarmRepository private constructor(context: Context) {
         val current = _alarms.value.toMutableList()
         val index = current.indexOfFirst { it.id == id }
         if (index >= 0) {
-            val updated = current[index].copy(isEnabled = isEnabled)
+            val existing = current[index]
+            val updated = if (isEnabled) {
+                existing.copy(isEnabled = true)
+            } else {
+                existing.copy(isEnabled = false, skipOnce = false, skippedTriggerTimeMs = 0L)
+            }
             current[index] = updated
             _alarms.value = current
             saveAlarmsToPrefs(current)
+        }
+    }
+
+    fun setSkipOnce(id: String, skippedTriggerTimeMs: Long) {
+        val current = _alarms.value.toMutableList()
+        val index = current.indexOfFirst { it.id == id }
+        if (index >= 0) {
+            val updated = current[index].copy(
+                skipOnce = true,
+                skippedTriggerTimeMs = skippedTriggerTimeMs
+            )
+            current[index] = updated
+            _alarms.value = current
+            saveAlarmsToPrefs(current)
+        }
+    }
+
+    fun clearSkipOnce(id: String) {
+        val current = _alarms.value.toMutableList()
+        val index = current.indexOfFirst { it.id == id }
+        if (index >= 0 && (current[index].skipOnce || current[index].skippedTriggerTimeMs != 0L)) {
+            val updated = current[index].copy(
+                skipOnce = false,
+                skippedTriggerTimeMs = 0L
+            )
+            current[index] = updated
+            _alarms.value = current
+            saveAlarmsToPrefs(current)
+        }
+    }
+
+    fun clearExpiredSkipOnce(nowMs: Long = System.currentTimeMillis()) {
+        val current = _alarms.value
+        var changed = false
+        val updated = current.map { alarm ->
+            if (alarm.skipOnce && alarm.skippedTriggerTimeMs > 0L && alarm.skippedTriggerTimeMs + 60_000L <= nowMs) {
+                changed = true
+                alarm.copy(skipOnce = false, skippedTriggerTimeMs = 0L)
+            } else {
+                alarm
+            }
+        }
+        if (changed) {
+            _alarms.value = updated
+            saveAlarmsToPrefs(updated)
         }
     }
 

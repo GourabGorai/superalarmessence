@@ -28,7 +28,7 @@ class AlarmScheduler(private val context: Context) {
             }
         }
 
-        val triggerTimeMs = calculateNextTriggerTime(alarm.hour, alarm.minute, alarm.repeatDays)
+        val triggerTimeMs = calculateTriggerTimeForAlarm(alarm)
 
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             putExtra(EXTRA_ALARM_ID, alarm.id)
@@ -141,9 +141,15 @@ class AlarmScheduler(private val context: Context) {
         const val EXTRA_RESUME_MISSION = "extra_resume_mission"
         const val EXTRA_SNOOZE_COUNT = "extra_snooze_count"
 
-        fun calculateNextTriggerTime(hour: Int, minute: Int, repeatDays: Set<Int>): Long {
-            val now = Calendar.getInstance()
+        fun calculateNextTriggerTime(
+            hour: Int,
+            minute: Int,
+            repeatDays: Set<Int>,
+            fromTimeMs: Long = System.currentTimeMillis()
+        ): Long {
+            val now = Calendar.getInstance().apply { timeInMillis = fromTimeMs }
             val target = Calendar.getInstance().apply {
+                timeInMillis = fromTimeMs
                 set(Calendar.HOUR_OF_DAY, hour)
                 set(Calendar.MINUTE, minute)
                 set(Calendar.SECOND, 0)
@@ -151,7 +157,7 @@ class AlarmScheduler(private val context: Context) {
             }
 
             if (repeatDays.isEmpty()) {
-                if (target.before(now)) {
+                if (!target.after(now)) {
                     target.add(Calendar.DAY_OF_YEAR, 1)
                 }
                 return target.timeInMillis
@@ -176,10 +182,73 @@ class AlarmScheduler(private val context: Context) {
                 if (daysToAdd > 14) break
             }
 
-            if (target.before(now)) {
+            if (!target.after(now)) {
                 target.add(Calendar.DAY_OF_YEAR, 1)
             }
             return target.timeInMillis
+        }
+
+        fun calculateTriggerTimeForAlarm(
+            alarm: Alarm,
+            nowMs: Long = System.currentTimeMillis()
+        ): Long {
+            val nextNormalMs = calculateNextTriggerTime(alarm.hour, alarm.minute, alarm.repeatDays, nowMs)
+            if (!alarm.skipOnce) {
+                return nextNormalMs
+            }
+
+            val skipTargetMs = if (alarm.skippedTriggerTimeMs > 0L) {
+                alarm.skippedTriggerTimeMs
+            } else {
+                nextNormalMs
+            }
+
+            // If the skipped ring time has already passed, resume normal scheduling
+            if (skipTargetMs + 60_000L <= nowMs) {
+                return nextNormalMs
+            }
+
+            return if (alarm.repeatDays.isNotEmpty()) {
+                calculateNextTriggerTime(alarm.hour, alarm.minute, alarm.repeatDays, skipTargetMs + 60_000L)
+            } else {
+                // One-time alarm: skip this ring and schedule the same time on the following day
+                Calendar.getInstance().apply {
+                    timeInMillis = skipTargetMs
+                    add(Calendar.DAY_OF_YEAR, 1)
+                }.timeInMillis
+            }
+        }
+
+        fun formatShortDayLabel(
+            timestampMs: Long,
+            nowMs: Long = System.currentTimeMillis()
+        ): String {
+            val nowCal = Calendar.getInstance().apply { timeInMillis = nowMs }
+            val targetCal = Calendar.getInstance().apply { timeInMillis = timestampMs }
+            val tomorrowCal = Calendar.getInstance().apply {
+                timeInMillis = nowMs
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+
+            val sameYearAndDay: (Calendar, Calendar) -> Boolean = { a, b ->
+                a.get(Calendar.YEAR) == b.get(Calendar.YEAR) &&
+                    a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
+            }
+
+            return when {
+                sameYearAndDay(targetCal, nowCal) -> "Today"
+                sameYearAndDay(targetCal, tomorrowCal) -> "Tomorrow"
+                else -> when (targetCal.get(Calendar.DAY_OF_WEEK)) {
+                    Calendar.SUNDAY -> "Sun"
+                    Calendar.MONDAY -> "Mon"
+                    Calendar.TUESDAY -> "Tue"
+                    Calendar.WEDNESDAY -> "Wed"
+                    Calendar.THURSDAY -> "Thu"
+                    Calendar.FRIDAY -> "Fri"
+                    Calendar.SATURDAY -> "Sat"
+                    else -> ""
+                }
+            }
         }
     }
 }

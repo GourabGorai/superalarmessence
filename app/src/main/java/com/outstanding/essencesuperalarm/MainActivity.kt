@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -20,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.outstanding.essencesuperalarm.alarm.AlarmScheduler
@@ -28,7 +30,9 @@ import com.outstanding.essencesuperalarm.data.model.Alarm
 import com.outstanding.essencesuperalarm.data.model.MissionConfig
 import com.outstanding.essencesuperalarm.data.repository.AlarmRepository
 import com.outstanding.essencesuperalarm.data.repository.RingtoneRepository
+import com.outstanding.essencesuperalarm.ui.screens.AboutDeveloperScreen
 import com.outstanding.essencesuperalarm.ui.screens.AddEditAlarmScreen
+import com.outstanding.essencesuperalarm.ui.screens.AppInfoScreen
 import com.outstanding.essencesuperalarm.ui.screens.MainAlarmScreen
 import com.outstanding.essencesuperalarm.ui.screens.MissionSelectScreen
 import com.outstanding.essencesuperalarm.ui.screens.ObjectScanSelectScreen
@@ -41,7 +45,9 @@ enum class AppScreen {
     ADD_EDIT_ALARM,
     MISSION_SELECT,
     OBJECT_SCAN_SELECT,
-    RINGTONE_SELECT
+    RINGTONE_SELECT,
+    ABOUT_DEVELOPER,
+    APP_INFO,
 }
 
 class MainActivity : ComponentActivity() {
@@ -83,6 +89,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        repository.clearExpiredSkipOnce()
         refreshFullScreenIntentPermission()
     }
 
@@ -157,6 +164,7 @@ fun EssenceSuperAlarmApp(
 
     val alarms by repository.alarms.collectAsState()
     val customRingtones by ringtoneRepository.customRingtones.collectAsState()
+    val context = LocalContext.current
 
     BackHandler(enabled = currentScreen != AppScreen.MAIN_LIST) {
         currentScreen = when (currentScreen) {
@@ -165,6 +173,8 @@ fun EssenceSuperAlarmApp(
             AppScreen.MISSION_SELECT -> AppScreen.ADD_EDIT_ALARM
             AppScreen.OBJECT_SCAN_SELECT -> AppScreen.MISSION_SELECT
             AppScreen.RINGTONE_SELECT -> AppScreen.ADD_EDIT_ALARM
+            AppScreen.ABOUT_DEVELOPER -> AppScreen.MAIN_LIST
+            AppScreen.APP_INFO -> AppScreen.MAIN_LIST
         }
     }
 
@@ -182,6 +192,41 @@ fun EssenceSuperAlarmApp(
                         if (isEnabled) scheduler.schedule(it) else scheduler.cancel(it.id)
                     }
                 },
+                onToggleSkipOnce = { alarm ->
+                    if (alarm.hasActiveSkip()) {
+                        repository.clearSkipOnce(alarm.id)
+                        val updated = repository.getAlarmById(alarm.id)
+                        if (updated != null && updated.isEnabled) {
+                            scheduler.schedule(updated)
+                        }
+                        Toast.makeText(
+                            context,
+                            "Skip cancelled • Alarm will ring as scheduled",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else if (alarm.isEnabled) {
+                        val now = System.currentTimeMillis()
+                        val skipTargetMs = AlarmScheduler.calculateNextTriggerTime(
+                            hour = alarm.hour,
+                            minute = alarm.minute,
+                            repeatDays = alarm.repeatDays,
+                            fromTimeMs = now
+                        )
+                        repository.setSkipOnce(alarm.id, skipTargetMs)
+                        val updated = repository.getAlarmById(alarm.id)
+                        if (updated != null) {
+                            scheduler.schedule(updated)
+                            val nextTriggerMs = AlarmScheduler.calculateTriggerTimeForAlarm(updated, now)
+                            val skippedLabel = AlarmScheduler.formatShortDayLabel(skipTargetMs, now)
+                            val nextLabel = AlarmScheduler.formatShortDayLabel(nextTriggerMs, now)
+                            Toast.makeText(
+                                context,
+                                "Skipping $skippedLabel • Next ring: $nextLabel",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                },
                 onDeleteAlarm = { id ->
                     scheduler.cancel(id)
                     repository.deleteAlarm(id)
@@ -195,6 +240,12 @@ fun EssenceSuperAlarmApp(
                     editingAlarm = null
                     currentDraftAlarm = Alarm()
                     currentScreen = AppScreen.ADD_EDIT_ALARM
+                },
+                onOpenDeveloperDetails = {
+                    currentScreen = AppScreen.ABOUT_DEVELOPER
+                },
+                onOpenAppInfo = {
+                    currentScreen = AppScreen.APP_INFO
                 }
             )
         }
@@ -206,11 +257,22 @@ fun EssenceSuperAlarmApp(
                     currentDraftAlarm = draft
                 },
                 onSaveAlarm = { savedAlarm ->
-                    repository.addOrUpdateAlarm(savedAlarm)
-                    if (savedAlarm.isEnabled) {
-                        scheduler.schedule(savedAlarm)
+                    val previous = editingAlarm
+                    val scheduleChanged = previous != null && (
+                        previous.hour != savedAlarm.hour ||
+                            previous.minute != savedAlarm.minute ||
+                            previous.repeatDays != savedAlarm.repeatDays
+                        )
+                    val alarmToSave = if (previous == null || scheduleChanged) {
+                        savedAlarm.copy(skipOnce = false, skippedTriggerTimeMs = 0L)
                     } else {
-                        scheduler.cancel(savedAlarm.id)
+                        savedAlarm
+                    }
+                    repository.addOrUpdateAlarm(alarmToSave)
+                    if (alarmToSave.isEnabled) {
+                        scheduler.schedule(alarmToSave)
+                    } else {
+                        scheduler.cancel(alarmToSave.id)
                     }
                     currentScreen = AppScreen.MAIN_LIST
                 },
@@ -290,6 +352,22 @@ fun EssenceSuperAlarmApp(
                 },
                 onBackClicked = {
                     currentScreen = AppScreen.ADD_EDIT_ALARM
+                }
+            )
+        }
+
+        AppScreen.ABOUT_DEVELOPER -> {
+            AboutDeveloperScreen(
+                onBackClicked = {
+                    currentScreen = AppScreen.MAIN_LIST
+                }
+            )
+        }
+
+        AppScreen.APP_INFO -> {
+            AppInfoScreen(
+                onBackClicked = {
+                    currentScreen = AppScreen.MAIN_LIST
                 }
             )
         }

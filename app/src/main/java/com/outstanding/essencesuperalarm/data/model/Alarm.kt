@@ -13,8 +13,13 @@ data class Alarm(
     val ringtoneName: String = "Nothing Ringtone 01",
     val isVibrate: Boolean = true,
     val missionConfig: MissionConfig = MissionConfig(),
-    val snoozeMinutes: Int = 10
+    val snoozeMinutes: Int = 10,
+    val skipOnce: Boolean = false,
+    val skippedTriggerTimeMs: Long = 0L
 ) {
+    fun hasActiveSkip(nowMs: Long = System.currentTimeMillis()): Boolean {
+        return isEnabled && skipOnce && (skippedTriggerTimeMs <= 0L || skippedTriggerTimeMs + 60_000L > nowMs)
+    }
     fun getFormattedTime(): String {
         val h = if (hour % 12 == 0) 12 else hour % 12
         return String.format("%02d:%02d", h, minute)

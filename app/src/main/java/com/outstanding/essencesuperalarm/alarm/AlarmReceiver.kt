@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import com.outstanding.essencesuperalarm.AlarmRingingActivity
+import com.outstanding.essencesuperalarm.data.repository.AlarmRepository
+import kotlin.math.abs
 
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -25,6 +27,25 @@ class AlarmReceiver : BroadcastReceiver() {
         wakeLock?.acquire(10_000L)
 
         try {
+            // Handle Skip Once: clear expired skip flag before ringing, or suppress if this exact skipped occurrence fired
+            if (!isReAlarm) {
+                val repository = AlarmRepository.getInstance(context)
+                val alarm = repository.getAlarmById(alarmId)
+                if (alarm != null && alarm.skipOnce) {
+                    val now = System.currentTimeMillis()
+                    val isSkippedOccurrence = alarm.skippedTriggerTimeMs > 0L &&
+                        abs(now - alarm.skippedTriggerTimeMs) <= 5 * 60_000L
+                    repository.clearSkipOnce(alarmId)
+                    if (isSkippedOccurrence) {
+                        val updated = repository.getAlarmById(alarmId)
+                        if (updated != null && updated.isEnabled) {
+                            AlarmScheduler(context).schedule(updated)
+                        }
+                        return
+                    }
+                }
+            }
+
             // 1. Start foreground AlarmService to play ringtone, vibrate, and fire full-screen alarm intent
             val serviceIntent = Intent(context, AlarmService::class.java).apply {
                 action = AlarmService.ACTION_START_ALARM

@@ -1,6 +1,7 @@
 package com.outstanding.essencesuperalarm.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,11 +21,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
+import androidx.compose.material.icons.filled.AlarmOff
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.HourglassBottom
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
@@ -32,9 +37,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -43,9 +50,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,17 +65,20 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.outstanding.essencesuperalarm.alarm.AlarmScheduler
 import com.outstanding.essencesuperalarm.data.model.Alarm
 import com.outstanding.essencesuperalarm.data.model.MissionType
 import com.outstanding.essencesuperalarm.ui.components.DotMatrixHeaderTitle
 import com.outstanding.essencesuperalarm.ui.components.DotMatrixTimeDisplay
 import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
+import com.outstanding.essencesuperalarm.ui.theme.NothingBorder
 import com.outstanding.essencesuperalarm.ui.theme.NothingCardBg
 import com.outstanding.essencesuperalarm.ui.theme.NothingDarkSurface
 import com.outstanding.essencesuperalarm.ui.theme.NothingRedAccent
 import com.outstanding.essencesuperalarm.ui.theme.NothingTextSecondary
 import com.outstanding.essencesuperalarm.ui.theme.NothingTextWhite
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainAlarmScreen(
     alarms: List<Alarm>,
@@ -74,11 +86,15 @@ fun MainAlarmScreen(
     onRequestFullScreenPermission: () -> Unit = {},
     onDismissFullScreenPermission: () -> Unit = {},
     onToggleAlarm: (String, Boolean) -> Unit,
+    onToggleSkipOnce: (Alarm) -> Unit = {},
     onDeleteAlarm: (String) -> Unit,
     onAlarmClicked: (Alarm) -> Unit,
-    onAddAlarmClicked: () -> Unit
+    onAddAlarmClicked: () -> Unit,
+    onOpenDeveloperDetails: () -> Unit = {},
+    onOpenAppInfo: () -> Unit = {},
 ) {
     var selectedTab by remember { mutableIntStateOf(0) } // 0=Alarm, 1=Timer, 2=Stopwatch, 3=Bedtime
+    var showSettingsSheet by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = NothingBlack,
@@ -118,13 +134,36 @@ fun MainAlarmScreen(
                     onRequestFullScreenPermission = onRequestFullScreenPermission,
                     onDismissFullScreenPermission = onDismissFullScreenPermission,
                     onToggleAlarm = onToggleAlarm,
+                    onToggleSkipOnce = onToggleSkipOnce,
                     onDeleteAlarm = onDeleteAlarm,
-                    onAlarmClicked = onAlarmClicked
+                    onAlarmClicked = onAlarmClicked,
+                    onSettingsClicked = { showSettingsSheet = true }
                 )
                 1 -> TimerScreen()
                 2 -> StopwatchScreen()
                 3 -> BedtimeScreen()
             }
+        }
+    }
+
+    if (showSettingsSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showSettingsSheet = false },
+            sheetState = sheetState,
+            containerColor = NothingDarkSurface,
+            contentColor = NothingTextWhite
+        ) {
+            SettingsBottomSheetContent(
+                onAppInfoClicked = {
+                    showSettingsSheet = false
+                    onOpenAppInfo()
+                },
+                onDeveloperDetailsClicked = {
+                    showSettingsSheet = false
+                    onOpenDeveloperDetails()
+                }
+            )
         }
     }
 }
@@ -136,8 +175,10 @@ fun AlarmListContent(
     onRequestFullScreenPermission: () -> Unit,
     onDismissFullScreenPermission: () -> Unit,
     onToggleAlarm: (String, Boolean) -> Unit,
+    onToggleSkipOnce: (Alarm) -> Unit = {},
     onDeleteAlarm: (String) -> Unit,
-    onAlarmClicked: (Alarm) -> Unit
+    onAlarmClicked: (Alarm) -> Unit,
+    onSettingsClicked: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -153,7 +194,7 @@ fun AlarmListContent(
             DotMatrixHeaderTitle(text = "ALARM")
 
             IconButton(
-                onClick = {},
+                onClick = onSettingsClicked,
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(NothingCardBg)
@@ -256,6 +297,7 @@ fun AlarmListContent(
                     AlarmCardItem(
                         alarm = alarm,
                         onToggle = { isChecked -> onToggleAlarm(alarm.id, isChecked) },
+                        onToggleSkipOnce = { onToggleSkipOnce(alarm) },
                         onDelete = { onDeleteAlarm(alarm.id) },
                         onClick = { onAlarmClicked(alarm) }
                     )
@@ -269,9 +311,12 @@ fun AlarmListContent(
 fun AlarmCardItem(
     alarm: Alarm,
     onToggle: (Boolean) -> Unit,
+    onToggleSkipOnce: () -> Unit = {},
     onDelete: () -> Unit,
     onClick: () -> Unit
 ) {
+    val isSkippingOnce = alarm.hasActiveSkip()
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -294,7 +339,11 @@ fun AlarmCardItem(
                 DotMatrixTimeDisplay(
                     timeString = alarm.getFormattedTime(),
                     amPm = alarm.getAmPm(),
-                    activeColor = if (alarm.isEnabled) NothingTextWhite else NothingTextSecondary.copy(alpha = 0.5f),
+                    activeColor = when {
+                        !alarm.isEnabled -> NothingTextSecondary.copy(alpha = 0.5f)
+                        isSkippingOnce -> NothingTextWhite.copy(alpha = 0.65f)
+                        else -> NothingTextWhite
+                    },
                     dotSize = 5.dp,
                     dotSpacing = 2.5.dp
                 )
@@ -320,7 +369,7 @@ fun AlarmCardItem(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = alarm.getRepeatDaysSummary(),
                         color = NothingTextSecondary,
@@ -356,7 +405,174 @@ fun AlarmCardItem(
                     )
                 }
             }
+
+            if (alarm.isEnabled) {
+                Spacer(modifier = Modifier.height(12.dp))
+                SkipOnceChip(
+                    alarm = alarm,
+                    isSkippingOnce = isSkippingOnce,
+                    onClick = onToggleSkipOnce
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun SkipOnceChip(
+    alarm: Alarm,
+    isSkippingOnce: Boolean,
+    onClick: () -> Unit
+) {
+    val labelText = remember(alarm.skipOnce, alarm.skippedTriggerTimeMs, alarm.hour, alarm.minute, alarm.repeatDays) {
+        if (!isSkippingOnce) {
+            "Tap to skip once"
+        } else {
+            val now = System.currentTimeMillis()
+            val skippedTargetMs = if (alarm.skippedTriggerTimeMs > 0L) {
+                alarm.skippedTriggerTimeMs
+            } else {
+                AlarmScheduler.calculateNextTriggerTime(alarm.hour, alarm.minute, alarm.repeatDays, now)
+            }
+            val nextTriggerMs = AlarmScheduler.calculateTriggerTimeForAlarm(alarm, now)
+            val skippedDay = AlarmScheduler.formatShortDayLabel(skippedTargetMs, now)
+            val nextDay = AlarmScheduler.formatShortDayLabel(nextTriggerMs, now)
+            "Skipping $skippedDay • Next: $nextDay"
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                if (isSkippingOnce) NothingRedAccent.copy(alpha = 0.14f) else NothingDarkSurface
+            )
+            .border(
+                width = 1.dp,
+                color = if (isSkippingOnce) NothingRedAccent.copy(alpha = 0.7f) else NothingBorder,
+                shape = RoundedCornerShape(16.dp)
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Default.AlarmOff,
+            contentDescription = if (isSkippingOnce) "Skipping next alarm" else "Skip once",
+            tint = if (isSkippingOnce) NothingRedAccent else NothingTextSecondary,
+            modifier = Modifier.size(15.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = labelText,
+            color = if (isSkippingOnce) NothingTextWhite else NothingTextSecondary,
+            fontSize = 12.sp,
+            fontWeight = if (isSkippingOnce) FontWeight.SemiBold else FontWeight.Medium,
+            fontFamily = FontFamily.Monospace
+        )
+        if (isSkippingOnce) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Undo skip once",
+                tint = NothingTextWhite,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+    }
+}
+
+@Composable
+fun SettingsBottomSheetContent(
+    onAppInfoClicked: () -> Unit = {},
+    onDeveloperDetailsClicked: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 28.dp),
+    ) {
+        Text(
+            text = "SETTINGS",
+            color = NothingTextWhite,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.ExtraBold,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 3.sp,
+        )
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        SettingsSheetOptionCard(
+            icon = Icons.Default.Info,
+            title = "App Info",
+            subtitle = "Version, features & privacy details",
+            onClick = onAppInfoClicked,
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        SettingsSheetOptionCard(
+            icon = Icons.Default.Person,
+            title = "Developer Details",
+            subtitle = "Gourab Gorai • Outstanding Koders",
+            onClick = onDeveloperDetailsClicked,
+        )
+    }
+}
+
+@Composable
+private fun SettingsSheetOptionCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(NothingCardBg)
+            .border(1.dp, NothingBorder, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(NothingRedAccent.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = NothingRedAccent,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = NothingTextWhite,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = NothingTextSecondary,
+                fontSize = 12.sp,
+            )
+        }
+        Icon(
+            imageVector = Icons.Default.ChevronRight,
+            contentDescription = null,
+            tint = NothingTextSecondary,
+        )
     }
 }
 

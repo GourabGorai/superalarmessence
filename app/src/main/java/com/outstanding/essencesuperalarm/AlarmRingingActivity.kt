@@ -351,9 +351,11 @@ class AlarmRingingActivity : ComponentActivity() {
         startService(serviceIntent)
 
         activeAlarmState?.let {
+            val repository = AlarmRepository.getInstance(this)
+            repository.clearSkipOnce(it.id)
             if (it.repeatDays.isNotEmpty()) {
                 val scheduler = AlarmScheduler(this)
-                scheduler.schedule(it)
+                scheduler.schedule(it.copy(skipOnce = false, skippedTriggerTimeMs = 0L))
             }
         }
     }
