@@ -13,6 +13,8 @@ class AlarmReceiver : BroadcastReceiver() {
         val alarmId = intent.getStringExtra(AlarmScheduler.EXTRA_ALARM_ID) ?: return
         val alarmLabel = intent.getStringExtra(AlarmScheduler.EXTRA_ALARM_LABEL) ?: "Alarm"
         val isReAlarm = intent.getBooleanExtra(AlarmScheduler.EXTRA_IS_RE_ALARM, false)
+        val isMissionTimeout = intent.getBooleanExtra(AlarmScheduler.EXTRA_MISSION_TIMEOUT, false)
+        val snoozeCount = intent.getIntExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT, 0)
 
         // Keep CPU awake briefly while handing off to foreground AlarmService
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -29,6 +31,8 @@ class AlarmReceiver : BroadcastReceiver() {
                 putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)
                 putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, alarmLabel)
                 putExtra(AlarmScheduler.EXTRA_IS_RE_ALARM, isReAlarm)
+                putExtra(AlarmScheduler.EXTRA_MISSION_TIMEOUT, isMissionTimeout)
+                putExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT, snoozeCount)
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -44,6 +48,8 @@ class AlarmReceiver : BroadcastReceiver() {
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(AlarmScheduler.EXTRA_ALARM_ID, alarmId)
                 putExtra(AlarmScheduler.EXTRA_ALARM_LABEL, alarmLabel)
+                putExtra(AlarmScheduler.EXTRA_MISSION_TIMEOUT, isMissionTimeout)
+                putExtra(AlarmScheduler.EXTRA_SNOOZE_COUNT, snoozeCount)
             }
             try {
                 context.startActivity(activityIntent)

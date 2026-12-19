@@ -244,12 +244,15 @@ fun EssenceSuperAlarmApp(
 
         AppScreen.OBJECT_SCAN_SELECT -> {
             ObjectScanSelectScreen(
-                currentSelectedObject = currentDraftAlarm?.missionConfig?.targetObject ?: "Coffee",
+                currentSelectedObjects = currentDraftAlarm?.missionConfig?.getResolvedTargetObjects()
+                    ?: listOf("Coffee"),
                 currentSavePhotoToGallery = currentDraftAlarm?.missionConfig?.saveScannedPhotoToGallery ?: false,
-                onObjectSelected = { selectedObj, savePhotoToGallery ->
+                onObjectsSelected = { selectedObjs, savePhotoToGallery ->
+                    val normalized = selectedObjs.ifEmpty { listOf("Coffee") }
                     val updatedConfig = (currentDraftAlarm?.missionConfig ?: MissionConfig()).copy(
                         type = com.outstanding.essencesuperalarm.data.model.MissionType.OBJECT_SCAN,
-                        targetObject = selectedObj,
+                        targetObject = normalized.first(),
+                        targetObjects = normalized,
                         saveScannedPhotoToGallery = savePhotoToGallery
                     )
                     currentDraftAlarm = currentDraftAlarm?.copy(missionConfig = updatedConfig)

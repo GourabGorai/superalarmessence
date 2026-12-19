@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -28,11 +29,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Snooze
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,10 +74,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.outstanding.essencesuperalarm.alarm.SnoozeHelper
 import com.outstanding.essencesuperalarm.data.model.Alarm
 import com.outstanding.essencesuperalarm.data.model.MissionConfig
 import com.outstanding.essencesuperalarm.ui.components.DotMatrixDigit
 import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
+import com.outstanding.essencesuperalarm.ui.theme.NothingBorder
 import com.outstanding.essencesuperalarm.ui.theme.NothingCardBg
 import com.outstanding.essencesuperalarm.ui.theme.NothingDarkSurface
 import com.outstanding.essencesuperalarm.ui.theme.NothingRedAccent
@@ -97,6 +103,13 @@ fun AddEditAlarmScreen(
     var label by remember { mutableStateOf(initialAlarm?.label ?: "Wake Up") }
     var isVibrate by remember { mutableStateOf(initialAlarm?.isVibrate ?: true) }
     var repeatDays by remember { mutableStateOf(initialAlarm?.repeatDays ?: setOf(2, 3, 4, 5, 6)) }
+    var snoozeMinutes by remember {
+        mutableIntStateOf(
+            SnoozeHelper.clampSnoozeMinutes(
+                initialAlarm?.snoozeMinutes ?: SnoozeHelper.DEFAULT_SNOOZE_MINUTES
+            )
+        )
+    }
     val ringtoneName = initialAlarm?.ringtoneName ?: "Nothing Ringtone 01"
     val missionConfig = initialAlarm?.missionConfig ?: MissionConfig()
 
@@ -108,6 +121,7 @@ fun AddEditAlarmScreen(
         repeatDays = repeatDays,
         ringtoneName = ringtoneName,
         missionConfig = missionConfig,
+        snoozeMinutes = SnoozeHelper.clampSnoozeMinutes(snoozeMinutes),
         isEnabled = true
     )
 
@@ -296,6 +310,16 @@ fun AddEditAlarmScreen(
 
                         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(NothingDarkSurface))
 
+                        // Snooze Duration Picker (1–30 min, max 2 times)
+                        SnoozeDurationSelectorRow(
+                            snoozeMinutes = snoozeMinutes,
+                            onSnoozeMinutesChanged = {
+                                snoozeMinutes = SnoozeHelper.clampSnoozeMinutes(it)
+                            }
+                        )
+
+                        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(NothingDarkSurface))
+
                         // Label Edit
                         Row(
                             modifier = Modifier
@@ -328,16 +352,7 @@ fun AddEditAlarmScreen(
             // Save Button
             Button(
                 onClick = {
-                    val newAlarm = (initialAlarm ?: Alarm()).copy(
-                        hour = hour,
-                        minute = minute,
-                        label = label,
-                        isVibrate = isVibrate,
-                        repeatDays = repeatDays,
-                        ringtoneName = ringtoneName,
-                        missionConfig = missionConfig,
-                        isEnabled = true
-                    )
+                    val newAlarm = buildCurrentAlarm()
                     onSaveAlarm(newAlarm)
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = NothingTextWhite),
@@ -435,6 +450,146 @@ fun RepeatDaysSelectorRow(
                         color = NothingTextWhite,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SnoozeDurationSelectorRow(
+    snoozeMinutes: Int,
+    onSnoozeMinutesChanged: (Int) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Snooze, contentDescription = "Snooze", tint = NothingTextWhite)
+                Spacer(modifier = Modifier.width(16.dp))
+                Text(
+                    text = "Snooze",
+                    color = NothingTextWhite,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+            Text(
+                text = "$snoozeMinutes min • Max ${SnoozeHelper.MAX_SNOOZE_COUNT}x",
+                color = NothingRedAccent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Preset duration chips (5 to 30 min max)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SnoozeHelper.PRESET_MINUTES.forEach { preset ->
+                val isSelected = snoozeMinutes == preset
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isSelected) NothingRedAccent else NothingDarkSurface)
+                        .border(
+                            width = 1.dp,
+                            color = if (isSelected) NothingRedAccent else NothingBorder,
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        .clickable { onSnoozeMinutesChanged(preset) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "${preset}m",
+                        color = NothingTextWhite,
+                        fontSize = 12.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Fine adjustment stepper (-1 / +1 min, clamped to 1..30)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Max ${SnoozeHelper.MAX_SNOOZE_MINUTES} min • ${SnoozeHelper.MAX_SNOOZE_COUNT} snoozes per alarm",
+                color = NothingTextSecondary,
+                fontSize = 11.sp
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(NothingDarkSurface)
+                        .clickable(enabled = snoozeMinutes > SnoozeHelper.MIN_SNOOZE_MINUTES) {
+                            onSnoozeMinutesChanged(snoozeMinutes - 1)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Remove,
+                        contentDescription = "Decrease snooze minutes",
+                        tint = if (snoozeMinutes > SnoozeHelper.MIN_SNOOZE_MINUTES) {
+                            NothingTextWhite
+                        } else {
+                            NothingTextSecondary.copy(alpha = 0.4f)
+                        },
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Text(
+                    text = "$snoozeMinutes min",
+                    color = NothingTextWhite,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(NothingDarkSurface)
+                        .clickable(enabled = snoozeMinutes < SnoozeHelper.MAX_SNOOZE_MINUTES) {
+                            onSnoozeMinutesChanged(snoozeMinutes + 1)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Increase snooze minutes",
+                        tint = if (snoozeMinutes < SnoozeHelper.MAX_SNOOZE_MINUTES) {
+                            NothingTextWhite
+                        } else {
+                            NothingTextSecondary.copy(alpha = 0.4f)
+                        },
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }

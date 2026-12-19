@@ -18,6 +18,7 @@ import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,24 +30,30 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.PhonelinkRing
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -59,6 +66,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -69,6 +77,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,15 +85,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import com.outstanding.essencesuperalarm.alarm.MissionTimeoutHelper
 import com.outstanding.essencesuperalarm.data.model.MissionConfig
 import com.outstanding.essencesuperalarm.data.model.MissionType
 import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
@@ -102,9 +115,21 @@ import kotlinx.coroutines.launch
 @Composable
 fun MissionExecutionScreen(
     missionConfig: MissionConfig,
+    remainingSeconds: Int? = null,
+    totalTimeoutSeconds: Int = MissionTimeoutHelper.MISSION_TIMEOUT_SECONDS,
+    initialEmergencyMode: Boolean = false,
     onCompleted: () -> Unit,
     onCancelled: () -> Unit
 ) {
+    var isEmergencyMode by rememberSaveable { mutableStateOf(initialEmergencyMode) }
+    val selectedObjectScanTarget = rememberSaveable(missionConfig.targetObject, missionConfig.targetObjects) {
+        missionConfig.pickRandomTargetObject()
+    }
+
+    BackHandler(enabled = isEmergencyMode) {
+        isEmergencyMode = false
+    }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = NothingBlack
@@ -112,92 +137,466 @@ fun MissionExecutionScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .systemBarsPadding()
+                .imePadding()
                 .padding(20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Header with back / close action
+            // Header with back / close action and optional countdown badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = onCancelled) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Cancel Mission",
-                        tint = NothingTextWhite
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    IconButton(
+                        onClick = {
+                            if (isEmergencyMode) {
+                                isEmergencyMode = false
+                            } else {
+                                onCancelled()
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowBack,
+                            contentDescription = if (isEmergencyMode) "Back to Mission" else "Cancel Mission",
+                            tint = NothingTextWhite
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isEmergencyMode) "EMERGENCY EXIT" else missionConfig.type.title.uppercase(),
+                        color = if (isEmergencyMode) NothingRedAccent else NothingTextWhite,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 1.5.sp
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+
+                if (remainingSeconds != null) {
+                    val isUrgent = MissionTimeoutHelper.isUrgent(remainingSeconds)
+                    val timerAccent = if (isUrgent) NothingRedAccent else NothingTextWhite
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (isUrgent) NothingRedAccent.copy(alpha = 0.16f) else NothingCardBg
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (isUrgent) NothingRedAccent else NothingBorder,
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Timer,
+                            contentDescription = "Time remaining",
+                            tint = timerAccent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = MissionTimeoutHelper.formatRemainingTime(remainingSeconds),
+                            color = timerAccent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+
+            if (remainingSeconds != null) {
+                val isUrgent = MissionTimeoutHelper.isUrgent(remainingSeconds)
+                val progress = MissionTimeoutHelper.calculateProgressFraction(
+                    remainingSeconds = remainingSeconds,
+                    totalSeconds = totalTimeoutSeconds
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = if (isUrgent) NothingRedAccent else NothingTextWhite.copy(alpha = 0.85f),
+                    trackColor = NothingCardBg
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = missionConfig.type.title.uppercase(),
-                    color = NothingTextWhite,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 2.sp
+                    text = if (isUrgent) {
+                        "Hurry! Alarm rings again at 00:00"
+                    } else {
+                        "Audio paused • Re-rings if not completed in 2 min"
+                    },
+                    color = if (isUrgent) NothingRedAccent else NothingTextSecondary,
+                    fontSize = 11.sp
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            when (missionConfig.type) {
-                MissionType.NONE -> {
-                    onCompleted()
+            if (isEmergencyMode) {
+                EmergencyTypingMissionView(
+                    originalMissionTitle = missionConfig.type.title,
+                    onBackToMission = { isEmergencyMode = false },
+                    onCompleted = onCompleted
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    when (missionConfig.type) {
+                        MissionType.NONE -> {
+                            onCompleted()
+                        }
+                        MissionType.MATH -> {
+                            MathMissionView(
+                                targetCount = missionConfig.targetCount,
+                                difficulty = missionConfig.difficulty,
+                                onCompleted = onCompleted
+                            )
+                        }
+                        MissionType.TYPING -> {
+                            TypingMissionView(
+                                onCompleted = onCompleted
+                            )
+                        }
+                        MissionType.MEMORY -> {
+                            MemoryMissionView(
+                                onCompleted = onCompleted
+                            )
+                        }
+                        MissionType.SHAKE -> {
+                            ShakeMissionView(
+                                targetShakes = missionConfig.targetCount * 5, // e.g. 15 or 20 shakes
+                                onCompleted = onCompleted
+                            )
+                        }
+                        MissionType.OBJECT_SCAN -> {
+                            val chosenPool = missionConfig.getResolvedTargetObjects()
+                            ObjectScanMissionView(
+                                targetObject = selectedObjectScanTarget,
+                                savePhotoToGallery = missionConfig.saveScannedPhotoToGallery,
+                                selectedPoolSize = chosenPool.size,
+                                onCompleted = onCompleted
+                            )
+                        }
+                        MissionType.TRIVIA -> {
+                            TriviaMissionView(
+                                targetCount = missionConfig.targetCount,
+                                onCompleted = onCompleted
+                            )
+                        }
+                        MissionType.STEP -> {
+                            StepMissionView(
+                                targetSteps = missionConfig.targetCount * 5,
+                                onCompleted = onCompleted
+                            )
+                        }
+                        MissionType.PUSH_UP -> {
+                            PushUpMissionView(
+                                targetReps = missionConfig.targetCount,
+                                onCompleted = onCompleted
+                            )
+                        }
+                        MissionType.QR_SCAN -> {
+                            ObjectScanMissionView(
+                                targetObject = "QR Code / Barcode",
+                                onCompleted = onCompleted
+                            )
+                        }
+                    }
                 }
-                MissionType.MATH -> {
-                    MathMissionView(
-                        targetCount = missionConfig.targetCount,
-                        difficulty = missionConfig.difficulty,
-                        onCompleted = onCompleted
+
+                if (missionConfig.type != MissionType.NONE) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = { isEmergencyMode = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = NothingDarkSurface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, NothingBorder, RoundedCornerShape(12.dp)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Keyboard,
+                            contentDescription = null,
+                            tint = NothingTextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "CAN'T COMPLETE? EMERGENCY TYPING",
+                            color = NothingTextSecondary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// -------------------------------------------------------------
+// Optional Emergency Mission: Exact Typing to Dismiss Alarm
+// -------------------------------------------------------------
+@Composable
+fun EmergencyTypingMissionView(
+    originalMissionTitle: String,
+    onBackToMission: () -> Unit,
+    onCompleted: () -> Unit
+) {
+    val targetPhrase = rememberSaveable { EmergencyTypingHelper.pickPhrase() }
+    var userInput by rememberSaveable { mutableStateOf("") }
+    var isMatched by remember { mutableStateOf(false) }
+    val completionDispatched = remember { AtomicBoolean(false) }
+    val currentOnCompleted by rememberUpdatedState(onCompleted)
+
+    val matchedPrefixLen = EmergencyTypingHelper.matchedPrefixLength(targetPhrase, userInput)
+    val hasMismatch = EmergencyTypingHelper.hasMismatch(targetPhrase, userInput)
+    val successGreen = Color(0xFF4CAF50)
+
+    LaunchedEffect(isMatched) {
+        if (isMatched && completionDispatched.compareAndSet(false, true)) {
+            delay(450L)
+            currentOnCompleted()
+        }
+    }
+
+    val highlightedTarget = remember(targetPhrase, userInput, isMatched) {
+        buildAnnotatedString {
+            when {
+                isMatched -> {
+                    withStyle(SpanStyle(color = successGreen, fontWeight = FontWeight.SemiBold)) {
+                        append(targetPhrase)
+                    }
+                }
+                else -> {
+                    if (matchedPrefixLen > 0) {
+                        withStyle(SpanStyle(color = successGreen, fontWeight = FontWeight.SemiBold)) {
+                            append(targetPhrase.substring(0, matchedPrefixLen))
+                        }
+                    }
+                    if (hasMismatch && matchedPrefixLen < targetPhrase.length) {
+                        withStyle(
+                            SpanStyle(
+                                color = NothingTextWhite,
+                                background = NothingRedAccent.copy(alpha = 0.65f),
+                                fontWeight = FontWeight.Bold
+                            )
+                        ) {
+                            append(targetPhrase[matchedPrefixLen].toString())
+                        }
+                        if (matchedPrefixLen + 1 < targetPhrase.length) {
+                            withStyle(SpanStyle(color = NothingTextWhite)) {
+                                append(targetPhrase.substring(matchedPrefixLen + 1))
+                            }
+                        }
+                    } else if (matchedPrefixLen < targetPhrase.length) {
+                        withStyle(SpanStyle(color = NothingTextWhite)) {
+                            append(targetPhrase.substring(matchedPrefixLen))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    if (isMatched) successGreen.copy(alpha = 0.16f) else NothingRedAccent.copy(alpha = 0.16f)
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (isMatched) successGreen else NothingRedAccent,
+                    shape = RoundedCornerShape(20.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = if (isMatched) Icons.Default.CheckCircle else Icons.Default.Warning,
+                contentDescription = null,
+                tint = if (isMatched) successGreen else NothingRedAccent,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = if (isMatched) "VERIFIED • CLOSING ALARM" else "EMERGENCY MISSION",
+                color = if (isMatched) successGreen else NothingRedAccent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.2.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Text(
+            text = "Type the text below exactly as shown. Once it matches completely, this mission will close automatically and stop the alarm.",
+            color = NothingTextSecondary,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+            lineHeight = 19.sp
+        )
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(
+                    width = 1.dp,
+                    color = when {
+                        isMatched -> successGreen
+                        hasMismatch -> NothingRedAccent
+                        else -> NothingBorder
+                    },
+                    shape = RoundedCornerShape(18.dp)
+                ),
+            colors = CardDefaults.cardColors(containerColor = NothingDarkSurface),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+            ) {
+                Text(
+                    text = "TYPE THIS EXACTLY",
+                    color = NothingTextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.5.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = highlightedTarget,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 26.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                LinearProgressIndicator(
+                    progress = { (matchedPrefixLen.toFloat() / targetPhrase.length.toFloat()).coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = when {
+                        isMatched -> successGreen
+                        hasMismatch -> NothingRedAccent
+                        else -> NothingTextWhite
+                    },
+                    trackColor = NothingCardBg
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = when {
+                            isMatched -> "Exact match! Stopping alarm..."
+                            userInput.length > targetPhrase.length -> "Too many characters — remove extras"
+                            hasMismatch -> "Check character #${matchedPrefixLen + 1}"
+                            else -> "Case, spaces & punctuation must match"
+                        },
+                        color = when {
+                            isMatched -> successGreen
+                            hasMismatch -> NothingRedAccent
+                            else -> NothingTextSecondary
+                        },
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        text = "$matchedPrefixLen / ${targetPhrase.length}",
+                        color = NothingTextSecondary,
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-                MissionType.TYPING -> {
-                    TypingMissionView(
-                        onCompleted = onCompleted
-                    )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        OutlinedTextField(
+            value = userInput,
+            onValueChange = { updated ->
+                if (isMatched) return@OutlinedTextField
+                userInput = updated
+                if (EmergencyTypingHelper.isExactMatch(targetPhrase, updated)) {
+                    isMatched = true
                 }
-                MissionType.MEMORY -> {
-                    MemoryMissionView(
-                        onCompleted = onCompleted
-                    )
-                }
-                MissionType.SHAKE -> {
-                    ShakeMissionView(
-                        targetShakes = missionConfig.targetCount * 5, // e.g. 15 or 20 shakes
-                        onCompleted = onCompleted
-                    )
-                }
-                MissionType.OBJECT_SCAN -> {
-                    ObjectScanMissionView(
-                        targetObject = missionConfig.targetObject,
-                        savePhotoToGallery = missionConfig.saveScannedPhotoToGallery,
-                        onCompleted = onCompleted
-                    )
-                }
-                MissionType.TRIVIA -> {
-                    TriviaMissionView(
-                        targetCount = missionConfig.targetCount,
-                        onCompleted = onCompleted
-                    )
-                }
-                MissionType.STEP -> {
-                    StepMissionView(
-                        targetSteps = missionConfig.targetCount * 5,
-                        onCompleted = onCompleted
-                    )
-                }
-                MissionType.PUSH_UP -> {
-                    PushUpMissionView(
-                        targetReps = missionConfig.targetCount,
-                        onCompleted = onCompleted
-                    )
-                }
-                MissionType.QR_SCAN -> {
-                    ObjectScanMissionView(
-                        targetObject = "QR Code / Barcode",
-                        onCompleted = onCompleted
-                    )
-                }
+            },
+            enabled = !isMatched,
+            placeholder = {
+                Text(
+                    text = "Start typing the exact sentence...",
+                    color = NothingTextSecondary
+                )
+            },
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Text,
+                imeAction = ImeAction.Done,
+                autoCorrectEnabled = false
+            ),
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = when {
+                    isMatched -> successGreen
+                    hasMismatch -> NothingRedAccent
+                    else -> NothingTextWhite
+                },
+                unfocusedBorderColor = when {
+                    isMatched -> successGreen
+                    hasMismatch -> NothingRedAccent
+                    else -> NothingBorder
+                },
+                disabledBorderColor = successGreen,
+                focusedTextColor = NothingTextWhite,
+                unfocusedTextColor = NothingTextWhite,
+                disabledTextColor = successGreen,
+                cursorColor = NothingRedAccent
+            )
+        )
+
+        if (!isMatched) {
+            Spacer(modifier = Modifier.height(14.dp))
+            TextButton(onClick = onBackToMission) {
+                Text(
+                    text = "Back to $originalMissionTitle mission",
+                    color = NothingTextSecondary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     }
@@ -635,6 +1034,7 @@ fun ShakeMissionView(
 fun ObjectScanMissionView(
     targetObject: String,
     savePhotoToGallery: Boolean = false,
+    selectedPoolSize: Int = 1,
     onCompleted: () -> Unit
 ) {
     val context = LocalContext.current
@@ -662,18 +1062,6 @@ fun ObjectScanMissionView(
         if (isTorchOn) {
             isTorchOn = false
             boundCamera?.cameraControl?.enableTorch(false)
-        }
-    }
-
-    fun bypassMission() {
-        if (!completionStarted.compareAndSet(false, true)) return
-        scanSuccess = true
-        isAutoDetecting = false
-        detectedStatusText = "Bypassed! Closing Alarm..."
-        turnOffTorchIfOn()
-        coroutineScope.launch {
-            delay(300L)
-            currentOnCompleted()
         }
     }
 
@@ -744,6 +1132,16 @@ fun ObjectScanMissionView(
             fontWeight = FontWeight.ExtraBold,
             fontFamily = FontFamily.Monospace
         )
+
+        if (selectedPoolSize > 1) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Randomly chosen from $selectedPoolSize selected objects",
+                color = NothingTextSecondary,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace
+            )
+        }
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -969,28 +1367,6 @@ fun ObjectScanMissionView(
             fontSize = 12.sp,
             textAlign = TextAlign.Center
         )
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Emergency Bypass Button (only when user cannot scan the object)
-        Button(
-            onClick = { bypassMission() },
-            enabled = !scanSuccess,
-            colors = ButtonDefaults.buttonColors(containerColor = NothingDarkSurface),
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, NothingBorder, RoundedCornerShape(12.dp)),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Icon(Icons.Default.CameraAlt, contentDescription = null, tint = NothingTextSecondary)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "EMERGENCY BYPASS ($targetObject NOT AVAILABLE)".uppercase(),
-                color = NothingTextSecondary,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp
-            )
-        }
     }
 }
 

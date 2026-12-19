@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,15 +91,27 @@ private val PreviewSuccessGreen = Color(0xFF4CAF50)
 
 @Composable
 fun ObjectScanPreviewScreen(
-    targetObject: String,
+    targetObjects: List<String>,
     savePhotoToGallery: Boolean = false,
     onSavePhotoToggle: (Boolean) -> Unit = {},
-    onBackToObjectScan: () -> Unit
+    onBackToObjectScan: () -> Unit,
 ) {
     BackHandler(onBack = onBackToObjectScan)
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    val candidatePool = remember(targetObjects) {
+        targetObjects
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+            .ifEmpty { listOf("Coffee") }
+    }
+
+    var targetObject by rememberSaveable(candidatePool) {
+        mutableStateOf(candidatePool.random())
+    }
 
     var hasCameraPermission by remember {
         mutableStateOf(
@@ -120,10 +133,13 @@ fun ObjectScanPreviewScreen(
     var scanSuccess by remember { mutableStateOf(false) }
     var matchedLabel by remember { mutableStateOf("") }
     var matchedConfidence by remember { mutableFloatStateOf(0f) }
-    var liveDetectionText by remember { mutableStateOf("Point camera at ${targetObject.lowercase()}...") }
+    var liveDetectionText by remember(targetObject) {
+        mutableStateOf("Point camera at ${targetObject.lowercase()}...")
+    }
     var photoSaveStatus by remember { mutableStateOf<String?>(null) }
     var isCapturingPhoto by remember { mutableStateOf(false) }
 
+    val currentTargetObject by rememberUpdatedState(targetObject)
     val currentSaveEnabled by rememberUpdatedState(savePhotoToGallery)
     val isDetectedFlag = remember { AtomicBoolean(false) }
     val matchStreakCounter = remember { AtomicInteger(0) }
@@ -227,8 +243,18 @@ fun ObjectScanPreviewScreen(
                             } ?: "Point the camera at the selected object to verify tracking before saving.",
                             color = NothingTextSecondary,
                             fontSize = 13.sp,
-                            lineHeight = 18.sp
+                            lineHeight = 18.sp,
                         )
+                        if (candidatePool.size > 1) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "RANDOMLY PICKED FROM ${candidatePool.size} SELECTED OBJECTS",
+                                color = NothingRedAccent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
                     }
                 }
             }
@@ -320,7 +346,7 @@ fun ObjectScanPreviewScreen(
                     GalleryPhotoSaver.captureAndSaveToGallery(
                         context = context,
                         imageCapture = capture,
-                        targetObject = targetObject,
+                        targetObject = currentTargetObject,
                         onSaved = {
                             isCapturingPhoto = false
                             photoSaveStatus = "Photo saved to Pictures/${GalleryPhotoSaver.GALLERY_ALBUM_FOLDER}"
@@ -401,7 +427,7 @@ fun ObjectScanPreviewScreen(
                                                 .addOnSuccessListener { labels ->
                                                     if (isDetectedFlag.get()) return@addOnSuccessListener
 
-                                                    val matched = ObjectScanMatcher.findBestMatch(targetObject, labels)
+                                                    val matched = ObjectScanMatcher.findBestMatch(currentTargetObject, labels)
 
                                                     if (matched != null) {
                                                         val streak = matchStreakCounter.incrementAndGet()
@@ -661,13 +687,20 @@ fun ObjectScanPreviewScreen(
 
                     OutlinedButton(
                         onClick = {
+                            val nextTarget = if (candidatePool.size > 1) {
+                                candidatePool.filterNot { it.equals(targetObject, ignoreCase = true) }
+                                    .randomOrNull() ?: candidatePool.random()
+                            } else {
+                                candidatePool.first()
+                            }
+                            targetObject = nextTarget
                             matchStreakCounter.set(0)
                             isDetectedFlag.set(false)
                             scanSuccess = false
                             matchedLabel = ""
                             matchedConfidence = 0f
                             photoSaveStatus = null
-                            liveDetectionText = "Point camera at ${targetObject.lowercase()}..."
+                            liveDetectionText = "Point camera at ${nextTarget.lowercase()}..."
                         },
                         modifier = Modifier
                             .fillMaxWidth()

@@ -68,11 +68,20 @@ class AlarmScheduler(private val context: Context) {
         }
     }
 
-    fun scheduleReAlarm(alarmId: String, delaySeconds: Int = 30) {
+    fun scheduleReAlarm(
+        alarmId: String,
+        delaySeconds: Int = 30,
+        alarmLabel: String = "Alarm",
+        isMissionTimeout: Boolean = false,
+        snoozeCount: Int = 0
+    ) {
         val triggerTimeMs = System.currentTimeMillis() + (delaySeconds * 1000L)
         val intent = Intent(context, AlarmReceiver::class.java).apply {
             putExtra(EXTRA_ALARM_ID, alarmId)
+            putExtra(EXTRA_ALARM_LABEL, alarmLabel)
             putExtra(EXTRA_IS_RE_ALARM, true)
+            putExtra(EXTRA_MISSION_TIMEOUT, isMissionTimeout)
+            putExtra(EXTRA_SNOOZE_COUNT, snoozeCount.coerceAtLeast(0))
         }
 
         val pendingIntent = PendingIntent.getBroadcast(
@@ -101,6 +110,17 @@ class AlarmScheduler(private val context: Context) {
         }
     }
 
+    fun cancelReAlarm(alarmId: String) {
+        val intent = Intent(context, AlarmReceiver::class.java)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            (alarmId + "_realarm").hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        alarmManager.cancel(pendingIntent)
+    }
+
     fun cancel(alarmId: String) {
         val intent = Intent(context, AlarmReceiver::class.java)
         val pendingIntent = PendingIntent.getBroadcast(
@@ -110,12 +130,16 @@ class AlarmScheduler(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         alarmManager.cancel(pendingIntent)
+        cancelReAlarm(alarmId)
     }
 
     companion object {
         const val EXTRA_ALARM_ID = "extra_alarm_id"
         const val EXTRA_ALARM_LABEL = "extra_alarm_label"
         const val EXTRA_IS_RE_ALARM = "extra_is_re_alarm"
+        const val EXTRA_MISSION_TIMEOUT = "extra_mission_timeout"
+        const val EXTRA_RESUME_MISSION = "extra_resume_mission"
+        const val EXTRA_SNOOZE_COUNT = "extra_snooze_count"
 
         fun calculateNextTriggerTime(hour: Int, minute: Int, repeatDays: Set<Int>): Long {
             val now = Calendar.getInstance()

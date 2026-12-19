@@ -1,5 +1,7 @@
 package com.outstanding.essencesuperalarm.data.model
 
+import kotlin.random.Random
+
 enum class MissionType(
     val id: String,
     val title: String,
@@ -23,17 +25,40 @@ data class MissionConfig(
     val type: MissionType = MissionType.NONE,
     val difficulty: String = "Medium", // Easy, Medium, Hard
     val targetCount: Int = 3,         // e.g., 3 math problems, 15 shakes, 5 pushups
-    val targetObject: String = "Coffee", // for Object Scan
+    val targetObject: String = "Coffee", // legacy primary Object Scan target (kept for backward compatibility)
+    val targetObjects: List<String>? = null, // selected Object Scan targets (nullable for older Gson JSON)
     val saveScannedPhotoToGallery: Boolean = false, // save object scan photo to gallery
     val customText: String = ""       // optional custom qr code or text
 ) {
+    fun getResolvedTargetObjects(): List<String> {
+        val normalized = targetObjects
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.distinctBy { it.lowercase() }
+            .orEmpty()
+        if (normalized.isNotEmpty()) return normalized
+
+        val fallback = targetObject.trim()
+        return if (fallback.isNotEmpty()) listOf(fallback) else listOf("Coffee")
+    }
+
+    fun pickRandomTargetObject(random: Random = Random.Default): String {
+        val pool = getResolvedTargetObjects()
+        return pool[random.nextInt(pool.size)]
+    }
+
     fun getSummaryText(): String {
         return when (type) {
             MissionType.NONE -> "No Mission"
             MissionType.MATH -> "Math • $targetCount problems ($difficulty)"
             MissionType.OBJECT_SCAN -> {
-                if (saveScannedPhotoToGallery) "Object Scan • $targetObject (Save Photo)"
-                else "Object Scan • $targetObject"
+                val objects = getResolvedTargetObjects()
+                val base = when (objects.size) {
+                    1 -> "Object Scan • ${objects.first()}"
+                    2 -> "Object Scan • ${objects[0]}, ${objects[1]} (Random)"
+                    else -> "Object Scan • ${objects.size} objects (Random)"
+                }
+                if (saveScannedPhotoToGallery) "$base (Save Photo)" else base
             }
             MissionType.PUSH_UP -> "Push-Up • $targetCount reps"
             MissionType.TYPING -> "Typing • $difficulty"
