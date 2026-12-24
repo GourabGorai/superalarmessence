@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.outstanding.essencesuperalarm.data.model.MissionConfig
 import com.outstanding.essencesuperalarm.data.model.MissionType
-import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
+import com.outstanding.essencesuperalarm.ui.theme.LocalAppPalette
 import com.outstanding.essencesuperalarm.ui.theme.NothingCardBg
 import com.outstanding.essencesuperalarm.ui.theme.NothingDarkSurface
 import com.outstanding.essencesuperalarm.ui.theme.NothingRedAccent
@@ -66,9 +66,11 @@ fun MissionSelectScreen(
 ) {
     val categories = listOf("Default", "Popular", "Focus", "Movement")
 
+    val palette = LocalAppPalette.current
+
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = NothingBlack
+        color = palette.screenBackground
     ) {
         Column(
             modifier = Modifier

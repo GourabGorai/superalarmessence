@@ -23,8 +23,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AlarmOff
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.HourglassBottom
 import androidx.compose.material.icons.filled.Info
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -70,10 +73,10 @@ import com.outstanding.essencesuperalarm.data.model.Alarm
 import com.outstanding.essencesuperalarm.data.model.MissionType
 import com.outstanding.essencesuperalarm.ui.components.DotMatrixHeaderTitle
 import com.outstanding.essencesuperalarm.ui.components.DotMatrixTimeDisplay
+import com.outstanding.essencesuperalarm.ui.theme.AppThemeMode
+import com.outstanding.essencesuperalarm.ui.theme.LocalAppPalette
 import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
 import com.outstanding.essencesuperalarm.ui.theme.NothingBorder
-import com.outstanding.essencesuperalarm.ui.theme.NothingCardBg
-import com.outstanding.essencesuperalarm.ui.theme.NothingDarkSurface
 import com.outstanding.essencesuperalarm.ui.theme.NothingRedAccent
 import com.outstanding.essencesuperalarm.ui.theme.NothingTextSecondary
 import com.outstanding.essencesuperalarm.ui.theme.NothingTextWhite
@@ -92,12 +95,15 @@ fun MainAlarmScreen(
     onAddAlarmClicked: () -> Unit,
     onOpenDeveloperDetails: () -> Unit = {},
     onOpenAppInfo: () -> Unit = {},
+    currentThemeMode: AppThemeMode = AppThemeMode.DARK,
+    onThemeModeSelected: (AppThemeMode) -> Unit = {},
 ) {
+    val palette = LocalAppPalette.current
     var selectedTab by remember { mutableIntStateOf(0) } // 0=Alarm, 1=Timer, 2=Stopwatch, 3=Bedtime
     var showSettingsSheet by remember { mutableStateOf(false) }
 
     Scaffold(
-        containerColor = NothingBlack,
+        containerColor = palette.screenBackground,
         bottomBar = {
             BottomNavigationBar(
                 selectedTab = selectedTab,
@@ -151,10 +157,15 @@ fun MainAlarmScreen(
         ModalBottomSheet(
             onDismissRequest = { showSettingsSheet = false },
             sheetState = sheetState,
-            containerColor = NothingDarkSurface,
+            containerColor = palette.sheetBackground,
             contentColor = NothingTextWhite
         ) {
             SettingsBottomSheetContent(
+                currentThemeMode = currentThemeMode,
+                onThemeModeSelected = { mode ->
+                    showSettingsSheet = false
+                    onThemeModeSelected(mode)
+                },
                 onAppInfoClicked = {
                     showSettingsSheet = false
                     onOpenAppInfo()
@@ -180,6 +191,8 @@ fun AlarmListContent(
     onAlarmClicked: (Alarm) -> Unit,
     onSettingsClicked: () -> Unit = {}
 ) {
+    val palette = LocalAppPalette.current
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -197,7 +210,12 @@ fun AlarmListContent(
                 onClick = onSettingsClicked,
                 modifier = Modifier
                     .clip(CircleShape)
-                    .background(NothingCardBg)
+                    .background(palette.cardBackground)
+                    .border(
+                        width = if (palette.isTransparent) 1.dp else 0.dp,
+                        color = if (palette.isTransparent) palette.border else Color.Transparent,
+                        shape = CircleShape,
+                    )
             ) {
                 Icon(
                     imageVector = Icons.Default.Settings,
@@ -210,8 +228,14 @@ fun AlarmListContent(
         if (needsFullScreenPermission) {
             Spacer(modifier = Modifier.height(14.dp))
             Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = NothingDarkSurface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = if (palette.isTransparent) 1.dp else 0.dp,
+                        color = if (palette.isTransparent) palette.border else Color.Transparent,
+                        shape = RoundedCornerShape(18.dp),
+                    ),
+                colors = CardDefaults.cardColors(containerColor = palette.surface),
                 shape = RoundedCornerShape(18.dp)
             ) {
                 Row(
@@ -315,14 +339,20 @@ fun AlarmCardItem(
     onDelete: () -> Unit,
     onClick: () -> Unit
 ) {
+    val palette = LocalAppPalette.current
     val isSkippingOnce = alarm.hasActiveSkip()
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
+            .border(
+                width = if (palette.isTransparent) 1.dp else 0.dp,
+                color = if (palette.isTransparent) palette.border else Color.Transparent,
+                shape = RoundedCornerShape(24.dp),
+            )
             .clickable { onClick() },
-        colors = CardDefaults.cardColors(containerColor = NothingCardBg),
+        colors = CardDefaults.cardColors(containerColor = palette.cardBackground),
         shape = RoundedCornerShape(24.dp)
     ) {
         Column(
@@ -356,7 +386,7 @@ fun AlarmCardItem(
                         checkedThumbColor = NothingTextWhite,
                         checkedTrackColor = NothingRedAccent,
                         uncheckedThumbColor = NothingTextSecondary,
-                        uncheckedTrackColor = NothingDarkSurface
+                        uncheckedTrackColor = palette.surface
                     )
                 )
             }
@@ -441,15 +471,17 @@ private fun SkipOnceChip(
         }
     }
 
+    val palette = LocalAppPalette.current
+
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .background(
-                if (isSkippingOnce) NothingRedAccent.copy(alpha = 0.14f) else NothingDarkSurface
+                if (isSkippingOnce) NothingRedAccent.copy(alpha = 0.14f) else palette.surface
             )
             .border(
                 width = 1.dp,
-                color = if (isSkippingOnce) NothingRedAccent.copy(alpha = 0.7f) else NothingBorder,
+                color = if (isSkippingOnce) NothingRedAccent.copy(alpha = 0.7f) else palette.border,
                 shape = RoundedCornerShape(16.dp)
             )
             .clickable { onClick() }
@@ -484,6 +516,8 @@ private fun SkipOnceChip(
 
 @Composable
 fun SettingsBottomSheetContent(
+    currentThemeMode: AppThemeMode = AppThemeMode.DARK,
+    onThemeModeSelected: (AppThemeMode) -> Unit = {},
     onAppInfoClicked: () -> Unit = {},
     onDeveloperDetailsClicked: () -> Unit,
 ) {
@@ -501,6 +535,41 @@ fun SettingsBottomSheetContent(
             fontFamily = FontFamily.Monospace,
             letterSpacing = 3.sp,
         )
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Text(
+            text = "THEME",
+            color = NothingTextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 1.5.sp,
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ThemeOptionCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.DarkMode,
+                title = AppThemeMode.DARK.label,
+                subtitle = AppThemeMode.DARK.subtitle,
+                isSelected = currentThemeMode == AppThemeMode.DARK,
+                onClick = { onThemeModeSelected(AppThemeMode.DARK) },
+            )
+            ThemeOptionCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Default.Wallpaper,
+                title = AppThemeMode.TRANSPARENT.label,
+                subtitle = AppThemeMode.TRANSPARENT.subtitle,
+                isSelected = currentThemeMode == AppThemeMode.TRANSPARENT,
+                onClick = { onThemeModeSelected(AppThemeMode.TRANSPARENT) },
+            )
+        }
 
         Spacer(modifier = Modifier.height(18.dp))
 
@@ -523,18 +592,92 @@ fun SettingsBottomSheetContent(
 }
 
 @Composable
+private fun ThemeOptionCard(
+    modifier: Modifier = Modifier,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = LocalAppPalette.current
+    val borderColor = if (isSelected) NothingRedAccent else palette.border
+    val bgColor = if (isSelected) NothingRedAccent.copy(alpha = 0.14f) else palette.cardBackground
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(bgColor)
+            .border(
+                width = if (isSelected) 1.5.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(16.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (isSelected) NothingRedAccent.copy(alpha = 0.22f) else palette.surface,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = if (isSelected) NothingRedAccent else NothingTextSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = "Selected",
+                    tint = NothingRedAccent,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = title,
+            color = NothingTextWhite,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = subtitle,
+            color = NothingTextSecondary,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+        )
+    }
+}
+
+@Composable
 private fun SettingsSheetOptionCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
 ) {
+    val palette = LocalAppPalette.current
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(NothingCardBg)
-            .border(1.dp, NothingBorder, RoundedCornerShape(16.dp))
+            .background(palette.cardBackground)
+            .border(1.dp, palette.border, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -581,6 +724,7 @@ fun BottomNavigationBar(
     selectedTab: Int,
     onTabSelected: (Int) -> Unit
 ) {
+    val palette = LocalAppPalette.current
     val items = listOf(
         Triple(0, "Alarm", Icons.Default.Alarm),
         Triple(1, "Timer", Icons.Default.HourglassBottom),
@@ -589,9 +733,9 @@ fun BottomNavigationBar(
     )
 
     NavigationBar(
-        containerColor = NothingDarkSurface,
+        containerColor = palette.surface,
         contentColor = NothingTextWhite,
-        tonalElevation = 8.dp
+        tonalElevation = if (palette.isTransparent) 0.dp else 8.dp
     ) {
         items.forEach { (index, label, icon) ->
             NavigationBarItem(

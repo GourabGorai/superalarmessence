@@ -1,9 +1,48 @@
 package com.outstanding.essencesuperalarm.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+
+@Immutable
+data class AppPalette(
+    val mode: AppThemeMode,
+    val isTransparent: Boolean,
+    val screenBackground: Color,
+    val surface: Color,
+    val cardBackground: Color,
+    val border: Color,
+    val sheetBackground: Color,
+    val scrimColor: Color,
+)
+
+val DarkAppPalette = AppPalette(
+    mode = AppThemeMode.DARK,
+    isTransparent = false,
+    screenBackground = NothingBlack,
+    surface = NothingDarkSurface,
+    cardBackground = NothingCardBg,
+    border = NothingBorder,
+    sheetBackground = NothingDarkSurface,
+    scrimColor = Color.Transparent,
+)
+
+val TransparentAppPalette = AppPalette(
+    mode = AppThemeMode.TRANSPARENT,
+    isTransparent = true,
+    screenBackground = Color.Transparent,
+    surface = Color(0x80121214),
+    cardBackground = Color(0x66121214),
+    border = Color(0x52FFFFFF),
+    sheetBackground = Color(0xD9161618),
+    scrimColor = Color.Transparent,
+)
+
+val LocalAppPalette = staticCompositionLocalOf { DarkAppPalette }
 
 private val DarkColorScheme = darkColorScheme(
     primary = NothingRedAccent,
@@ -18,17 +57,37 @@ private val DarkColorScheme = darkColorScheme(
     onSurface = NothingTextWhite,
     surfaceVariant = NothingCardBg,
     onSurfaceVariant = NothingTextWhite,
-    outline = NothingBorder
+    outline = NothingBorder,
+)
+
+private val TransparentColorScheme = DarkColorScheme.copy(
+    background = Color.Transparent,
+    surface = Color(0x80121214),
+    surfaceVariant = Color(0x66121214),
+    outline = Color(0x52FFFFFF),
 )
 
 @Composable
 fun EssenceSuperAlarmTheme(
-    darkTheme: Boolean = true, // Default to dark futuristic theme matching screenshots
-    content: @Composable () -> Unit
+    themeMode: AppThemeMode = AppThemeMode.DARK,
+    content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = DarkColorScheme,
-        typography = Typography,
-        content = content
-    )
+    val palette = if (themeMode == AppThemeMode.TRANSPARENT) {
+        TransparentAppPalette
+    } else {
+        DarkAppPalette
+    }
+    val colorScheme = if (themeMode == AppThemeMode.TRANSPARENT) {
+        TransparentColorScheme
+    } else {
+        DarkColorScheme
+    }
+
+    CompositionLocalProvider(LocalAppPalette provides palette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content,
+        )
+    }
 }

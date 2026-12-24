@@ -27,8 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.outstanding.essencesuperalarm.ui.components.DotMatrixHeaderTitle
 import com.outstanding.essencesuperalarm.ui.components.DotMatrixTimeDisplay
-import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
 import com.outstanding.essencesuperalarm.ui.theme.NothingCardBg
+import com.outstanding.essencesuperalarm.ui.theme.LocalAppPalette
 import com.outstanding.essencesuperalarm.ui.theme.NothingRedAccent
 import com.outstanding.essencesuperalarm.ui.theme.NothingTextWhite
 import kotlinx.coroutines.delay
@@ -53,9 +53,11 @@ fun StopwatchScreen() {
 
     val formatted = String.format("%02d:%02d", minutes, seconds)
 
+    val palette = LocalAppPalette.current
+
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = NothingBlack
+        color = palette.screenBackground
     ) {
         Column(
             modifier = Modifier

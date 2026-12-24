@@ -51,7 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.outstanding.essencesuperalarm.R
-import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
+import com.outstanding.essencesuperalarm.ui.theme.LocalAppPalette
 import com.outstanding.essencesuperalarm.ui.theme.NothingBorder
 import com.outstanding.essencesuperalarm.ui.theme.NothingCardBg
 import com.outstanding.essencesuperalarm.ui.theme.NothingDarkSurface
@@ -107,9 +107,11 @@ fun AboutDeveloperScreen(
         }
     }
 
+    val palette = LocalAppPalette.current
+
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = NothingBlack
+        color = palette.screenBackground
     ) {
         Column(
             modifier = Modifier
@@ -455,12 +457,14 @@ private fun InfoDetailCard(
     title: String,
     subtitle: String
 ) {
+    val palette = LocalAppPalette.current
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(NothingDarkSurface)
-            .border(1.dp, NothingBorder.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+            .background(palette.surface)
+            .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

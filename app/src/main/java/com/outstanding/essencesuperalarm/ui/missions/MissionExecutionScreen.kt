@@ -100,6 +100,7 @@ import androidx.core.content.ContextCompat
 import com.outstanding.essencesuperalarm.alarm.MissionTimeoutHelper
 import com.outstanding.essencesuperalarm.data.model.MissionConfig
 import com.outstanding.essencesuperalarm.data.model.MissionType
+import com.outstanding.essencesuperalarm.ui.theme.LocalAppPalette
 import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
 import com.outstanding.essencesuperalarm.ui.theme.NothingBorder
 import com.outstanding.essencesuperalarm.ui.theme.NothingCardBg
@@ -130,9 +131,11 @@ fun MissionExecutionScreen(
         isEmergencyMode = false
     }
 
+    val palette = LocalAppPalette.current
+
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = NothingBlack
+        color = palette.screenBackground
     ) {
         Column(
             modifier = Modifier

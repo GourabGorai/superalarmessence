@@ -15,8 +15,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,8 +39,12 @@ import com.outstanding.essencesuperalarm.ui.screens.MainAlarmScreen
 import com.outstanding.essencesuperalarm.ui.screens.MissionSelectScreen
 import com.outstanding.essencesuperalarm.ui.screens.ObjectScanSelectScreen
 import com.outstanding.essencesuperalarm.ui.screens.RingtoneSelectScreen
+import com.outstanding.essencesuperalarm.ui.theme.AppThemeManager
+import com.outstanding.essencesuperalarm.ui.theme.AppThemeMode
 import com.outstanding.essencesuperalarm.ui.theme.EssenceSuperAlarmTheme
-import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
+import com.outstanding.essencesuperalarm.ui.theme.LocalAppPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 enum class AppScreen {
     MAIN_LIST,
@@ -56,10 +62,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var ringtoneRepository: RingtoneRepository
     private lateinit var scheduler: AlarmScheduler
     private var shouldShowFullScreenPrompt by mutableStateOf(false)
+    private var activeThemeMode by mutableStateOf(AppThemeMode.DARK)
+    private var wallpaperRefreshTick by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        activeThemeMode = AppThemeManager.applyActivityTheme(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        AppThemeManager.applyWindowWallpaperFlags(this, activeThemeMode)
 
         repository = AlarmRepository.getInstance(this)
         ringtoneRepository = RingtoneRepository.getInstance(this)
@@ -69,18 +79,38 @@ class MainActivity : ComponentActivity() {
         refreshFullScreenIntentPermission()
 
         setContent {
-            EssenceSuperAlarmTheme {
+            LaunchedEffect(activeThemeMode, wallpaperRefreshTick) {
+                if (activeThemeMode == AppThemeMode.TRANSPARENT) {
+                    val isLight = withContext(Dispatchers.IO) {
+                        AppThemeManager.isWallpaperLight(
+                            context = this@MainActivity,
+                            isLockScreen = false,
+                        )
+                    }
+                    AppThemeManager.applySystemBarAppearance(
+                        activity = this@MainActivity,
+                        isLightBackground = isLight,
+                    )
+                }
+            }
+
+            EssenceSuperAlarmTheme(themeMode = activeThemeMode) {
+                val palette = LocalAppPalette.current
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = NothingBlack
+                    color = palette.screenBackground,
                 ) {
                     EssenceSuperAlarmApp(
                         repository = repository,
                         ringtoneRepository = ringtoneRepository,
                         scheduler = scheduler,
+                        currentThemeMode = activeThemeMode,
+                        onThemeModeSelected = { newMode ->
+                            changeThemeMode(newMode)
+                        },
                         needsFullScreenPermission = shouldShowFullScreenPrompt,
                         onRequestFullScreenPermission = { openFullScreenIntentSettings() },
-                        onDismissFullScreenPermission = { dismissFullScreenIntentPrompt() }
+                        onDismissFullScreenPermission = { dismissFullScreenIntentPrompt() },
                     )
                 }
             }
@@ -91,6 +121,41 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         repository.clearExpiredSkipOnce()
         refreshFullScreenIntentPermission()
+        val storedMode = AppThemeManager.getThemeMode(this)
+        if (storedMode != activeThemeMode) {
+            restartWithCurrentTheme()
+            return
+        }
+        if (activeThemeMode == AppThemeMode.TRANSPARENT) {
+            AppThemeManager.alignWallpaperToScreen(this)
+            wallpaperRefreshTick++
+        }
+    }
+
+    private fun changeThemeMode(newMode: AppThemeMode) {
+        if (newMode == activeThemeMode) return
+        AppThemeManager.setThemeMode(this, newMode)
+        activeThemeMode = newMode
+        restartWithCurrentTheme()
+    }
+
+    private fun restartWithCurrentTheme() {
+        val restartIntent = Intent(this, MainActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION,
+            )
+        }
+        startActivity(restartIntent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+        finish()
     }
 
     private fun refreshFullScreenIntentPermission() {
@@ -154,6 +219,8 @@ fun EssenceSuperAlarmApp(
     repository: AlarmRepository,
     ringtoneRepository: RingtoneRepository,
     scheduler: AlarmScheduler,
+    currentThemeMode: AppThemeMode = AppThemeMode.DARK,
+    onThemeModeSelected: (AppThemeMode) -> Unit = {},
     needsFullScreenPermission: Boolean = false,
     onRequestFullScreenPermission: () -> Unit = {},
     onDismissFullScreenPermission: () -> Unit = {}
@@ -246,7 +313,9 @@ fun EssenceSuperAlarmApp(
                 },
                 onOpenAppInfo = {
                     currentScreen = AppScreen.APP_INFO
-                }
+                },
+                currentThemeMode = currentThemeMode,
+                onThemeModeSelected = onThemeModeSelected,
             )
         }
 

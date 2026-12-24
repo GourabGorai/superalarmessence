@@ -1,6 +1,7 @@
 package com.outstanding.essencesuperalarm
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -11,6 +12,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +54,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -69,16 +73,19 @@ import com.outstanding.essencesuperalarm.data.model.MissionType
 import com.outstanding.essencesuperalarm.data.repository.AlarmRepository
 import com.outstanding.essencesuperalarm.ui.components.DotMatrixTimeDisplay
 import com.outstanding.essencesuperalarm.ui.missions.MissionExecutionScreen
+import com.outstanding.essencesuperalarm.ui.theme.AppThemeManager
+import com.outstanding.essencesuperalarm.ui.theme.AppThemeMode
 import com.outstanding.essencesuperalarm.ui.theme.EssenceSuperAlarmTheme
+import com.outstanding.essencesuperalarm.ui.theme.LocalAppPalette
 import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
-import com.outstanding.essencesuperalarm.ui.theme.NothingCardBg
-import com.outstanding.essencesuperalarm.ui.theme.NothingDarkSurface
 import com.outstanding.essencesuperalarm.ui.theme.NothingRedAccent
 import com.outstanding.essencesuperalarm.ui.theme.NothingTextSecondary
 import com.outstanding.essencesuperalarm.ui.theme.NothingTextWhite
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 class AlarmRingingActivity : ComponentActivity() {
 
@@ -90,8 +97,12 @@ class AlarmRingingActivity : ComponentActivity() {
     private var missionDeadlineElapsedMs by mutableLongStateOf(0L)
     private var missionRemainingSeconds by mutableIntStateOf(MissionTimeoutHelper.MISSION_TIMEOUT_SECONDS)
     private var snoozeUsedCount by mutableIntStateOf(0)
+    private var activeThemeMode by mutableStateOf(AppThemeMode.DARK)
+    private var isKeyguardLocked by mutableStateOf(false)
+    private var lockScreenWallpaperBitmap by mutableStateOf<Bitmap?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        activeThemeMode = AppThemeManager.applyActivityTheme(this)
         super.onCreate(savedInstanceState)
 
         // Show directly over the lock screen and wake the screen without forcing device unlock
@@ -108,6 +119,8 @@ class AlarmRingingActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         enableEdgeToEdge()
+        AppThemeManager.applyWindowWallpaperFlags(this, activeThemeMode)
+        isKeyguardLocked = AppThemeManager.isDeviceLocked(this)
         loadAlarmFromIntent(intent)
 
         if (savedInstanceState != null) {
@@ -130,7 +143,33 @@ class AlarmRingingActivity : ComponentActivity() {
         }
 
         setContent {
-            EssenceSuperAlarmTheme {
+            LaunchedEffect(activeThemeMode, isKeyguardLocked) {
+                if (activeThemeMode == AppThemeMode.TRANSPARENT) {
+                    val (isLight, lockBitmap) = withContext(Dispatchers.IO) {
+                        val light = AppThemeManager.isWallpaperLight(
+                            context = this@AlarmRingingActivity,
+                            isLockScreen = isKeyguardLocked,
+                        )
+                        val bitmap = if (isKeyguardLocked) {
+                            AppThemeManager.loadLockScreenWallpaperBitmap(this@AlarmRingingActivity)
+                        } else {
+                            null
+                        }
+                        light to bitmap
+                    }
+                    AppThemeManager.applySystemBarAppearance(
+                        activity = this@AlarmRingingActivity,
+                        isLightBackground = isLight,
+                    )
+                    lockScreenWallpaperBitmap = lockBitmap
+                } else {
+                    lockScreenWallpaperBitmap = null
+                }
+            }
+
+            EssenceSuperAlarmTheme(themeMode = activeThemeMode) {
+                val palette = LocalAppPalette.current
+
                 // In-activity countdown while performing the mission (paired with AlarmManager fallback)
                 LaunchedEffect(isExecutingMission, isMissionCompleted, missionDeadlineElapsedMs) {
                     if (!isExecutingMission || isMissionCompleted || missionDeadlineElapsedMs <= 0L) {
@@ -150,21 +189,35 @@ class AlarmRingingActivity : ComponentActivity() {
                     }
                 }
 
-                activeAlarmState?.let { alarm ->
-                    AlarmRingingContent(
-                        alarm = alarm,
-                        isExecutingMission = isExecutingMission,
-                        isMissionCompleted = isMissionCompleted,
-                        isMissionTimeoutWarning = isMissionTimeoutWarning,
-                        missionRemainingSeconds = missionRemainingSeconds,
-                        snoozeUsedCount = snoozeUsedCount,
-                        onStartMission = { startMissionWithAudioPaused() },
-                        onSnoozeClicked = { snoozeAlarm() },
-                        onStopDirectClicked = { dismissAlarmFully() },
-                        onMissionCompleted = { completeMissionAndDismiss() },
-                        onMissionFailed = { scheduleReAlarm() },
-                        onDoneAfterSuccess = { finish() }
-                    )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (palette.isTransparent) {
+                        val bitmap = lockScreenWallpaperBitmap
+                        if (isKeyguardLocked && bitmap != null && !bitmap.isRecycled) {
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+
+                    activeAlarmState?.let { alarm ->
+                        AlarmRingingContent(
+                            alarm = alarm,
+                            isExecutingMission = isExecutingMission,
+                            isMissionCompleted = isMissionCompleted,
+                            isMissionTimeoutWarning = isMissionTimeoutWarning,
+                            missionRemainingSeconds = missionRemainingSeconds,
+                            snoozeUsedCount = snoozeUsedCount,
+                            onStartMission = { startMissionWithAudioPaused() },
+                            onSnoozeClicked = { snoozeAlarm() },
+                            onStopDirectClicked = { dismissAlarmFully() },
+                            onMissionCompleted = { completeMissionAndDismiss() },
+                            onMissionFailed = { scheduleReAlarm() },
+                            onDoneAfterSuccess = { finish() }
+                        )
+                    }
                 }
             }
         }
@@ -180,6 +233,14 @@ class AlarmRingingActivity : ComponentActivity() {
         })
     }
 
+    override fun onResume() {
+        super.onResume()
+        isKeyguardLocked = AppThemeManager.isDeviceLocked(this)
+        if (activeThemeMode == AppThemeMode.TRANSPARENT) {
+            AppThemeManager.alignWallpaperToScreen(this)
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(STATE_EXECUTING_MISSION, isExecutingMission)
@@ -191,6 +252,7 @@ class AlarmRingingActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        isKeyguardLocked = AppThemeManager.isDeviceLocked(this)
         val shouldResumeActiveMission = intent.getBooleanExtra(AlarmScheduler.EXTRA_RESUME_MISSION, false)
         if (shouldResumeActiveMission && isExecutingMission && !isMissionCompleted) {
             return
@@ -409,10 +471,11 @@ fun AlarmRingingContent(
             )
         }
         else -> {
+            val palette = LocalAppPalette.current
             val hasMission = alarm.missionConfig.type != MissionType.NONE
             Surface(
                 modifier = Modifier.fillMaxSize(),
-                color = NothingBlack
+                color = palette.screenBackground
             ) {
                 Column(
                     modifier = Modifier
@@ -477,7 +540,12 @@ fun AlarmRingingContent(
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(NothingCardBg)
+                                .background(palette.cardBackground)
+                                .border(
+                                    width = if (palette.isTransparent) 1.dp else 0.dp,
+                                    color = if (palette.isTransparent) palette.border else Color.Transparent,
+                                    shape = CircleShape,
+                                )
                                 .padding(horizontal = 20.dp, vertical = 8.dp)
                         ) {
                             Text(
@@ -520,7 +588,7 @@ fun AlarmRingingContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .border(1.dp, NothingRedAccent.copy(alpha = 0.65f), RoundedCornerShape(24.dp)),
-                            colors = CardDefaults.cardColors(containerColor = NothingCardBg),
+                            colors = CardDefaults.cardColors(containerColor = palette.cardBackground),
                             shape = RoundedCornerShape(24.dp)
                         ) {
                             Column(
@@ -631,11 +699,15 @@ fun AlarmRingingContent(
                                         .size(70.dp)
                                         .clip(CircleShape)
                                         .background(
-                                            if (canSnooze) NothingCardBg else NothingDarkSurface
+                                            if (canSnooze) palette.cardBackground else palette.surface
                                         )
                                         .border(
                                             width = 1.dp,
-                                            color = if (canSnooze) Color.Transparent else NothingRedAccent.copy(alpha = 0.4f),
+                                            color = when {
+                                                !canSnooze -> NothingRedAccent.copy(alpha = 0.4f)
+                                                palette.isTransparent -> palette.border
+                                                else -> Color.Transparent
+                                            },
                                             shape = CircleShape
                                         ),
                                     contentAlignment = Alignment.Center
@@ -732,12 +804,13 @@ fun AlarmCompletionSuccessPage(
     alarm: Alarm,
     onDoneClicked: () -> Unit
 ) {
+    val palette = LocalAppPalette.current
     val greeting = AlarmGreetingHelper.getGreetingForHour(alarm.hour)
     val successGreen = Color(0xFF4CAF50)
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = NothingBlack
+        color = palette.screenBackground
     ) {
         Column(
             modifier = Modifier
@@ -812,8 +885,14 @@ fun AlarmCompletionSuccessPage(
                 Spacer(modifier = Modifier.height(28.dp))
 
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = NothingCardBg),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(
+                            width = if (palette.isTransparent) 1.dp else 0.dp,
+                            color = if (palette.isTransparent) palette.border else Color.Transparent,
+                            shape = RoundedCornerShape(24.dp),
+                        ),
+                    colors = CardDefaults.cardColors(containerColor = palette.cardBackground),
                     shape = RoundedCornerShape(24.dp)
                 ) {
                     Column(
@@ -825,7 +904,7 @@ fun AlarmCompletionSuccessPage(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(NothingDarkSurface)
+                                .background(palette.surface)
                                 .padding(horizontal = 20.dp, vertical = 14.dp)
                         ) {
                             DotMatrixTimeDisplay(

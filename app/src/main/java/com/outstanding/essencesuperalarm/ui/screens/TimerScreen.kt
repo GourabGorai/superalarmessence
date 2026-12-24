@@ -37,6 +37,7 @@ import com.outstanding.essencesuperalarm.ui.components.DotMatrixTimeDisplay
 import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
 import com.outstanding.essencesuperalarm.ui.theme.NothingCardBg
 import com.outstanding.essencesuperalarm.ui.theme.NothingRedAccent
+import com.outstanding.essencesuperalarm.ui.theme.LocalAppPalette
 import com.outstanding.essencesuperalarm.ui.theme.NothingTextWhite
 import kotlinx.coroutines.delay
 
@@ -59,9 +60,11 @@ fun TimerScreen() {
     val secs = secondsLeft % 60
     val formatted = String.format("%02d:%02d", minutes, secs)
 
+    val palette = LocalAppPalette.current
+
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = NothingBlack
+        color = palette.screenBackground
     ) {
         Column(
             modifier = Modifier

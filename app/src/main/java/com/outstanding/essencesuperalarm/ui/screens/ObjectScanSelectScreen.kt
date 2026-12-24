@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.outstanding.essencesuperalarm.data.model.ScanObjectDefaults
 import com.outstanding.essencesuperalarm.data.model.ScanObjectItem
-import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
+import com.outstanding.essencesuperalarm.ui.theme.LocalAppPalette
 import com.outstanding.essencesuperalarm.ui.theme.NothingBorder
 import com.outstanding.essencesuperalarm.ui.theme.NothingCardBg
 import com.outstanding.essencesuperalarm.ui.theme.NothingDarkSurface
@@ -92,9 +92,11 @@ fun ObjectScanSelectScreen(
         return
     }
 
+    val palette = LocalAppPalette.current
+
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = NothingBlack,
+        color = palette.screenBackground,
     ) {
         Column(
             modifier = Modifier

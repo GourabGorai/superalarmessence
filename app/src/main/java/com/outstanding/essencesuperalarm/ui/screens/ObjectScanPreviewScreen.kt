@@ -76,6 +76,7 @@ import com.google.mlkit.vision.label.ImageLabeling
 import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
 import com.outstanding.essencesuperalarm.ui.missions.GalleryPhotoSaver
 import com.outstanding.essencesuperalarm.ui.missions.ObjectScanMatcher
+import com.outstanding.essencesuperalarm.ui.theme.LocalAppPalette
 import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
 import com.outstanding.essencesuperalarm.ui.theme.NothingBorder
 import com.outstanding.essencesuperalarm.ui.theme.NothingCardBg
@@ -144,9 +145,11 @@ fun ObjectScanPreviewScreen(
     val isDetectedFlag = remember { AtomicBoolean(false) }
     val matchStreakCounter = remember { AtomicInteger(0) }
 
+    val palette = LocalAppPalette.current
+
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = NothingBlack
+        color = palette.screenBackground
     ) {
         Column(
             modifier = Modifier

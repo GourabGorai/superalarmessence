@@ -78,6 +78,7 @@ import com.outstanding.essencesuperalarm.alarm.SnoozeHelper
 import com.outstanding.essencesuperalarm.data.model.Alarm
 import com.outstanding.essencesuperalarm.data.model.MissionConfig
 import com.outstanding.essencesuperalarm.ui.components.DotMatrixDigit
+import com.outstanding.essencesuperalarm.ui.theme.LocalAppPalette
 import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
 import com.outstanding.essencesuperalarm.ui.theme.NothingBorder
 import com.outstanding.essencesuperalarm.ui.theme.NothingCardBg
@@ -144,9 +145,11 @@ fun AddEditAlarmScreen(
     val nextMinuteStr = remember(minute) { String.format("%02d", (minute + 1) % 60) }
     val amPm = remember(hour) { if (hour >= 12) "PM" else "AM" }
 
+    val palette = LocalAppPalette.current
+
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = NothingBlack
+        color = palette.screenBackground
     ) {
         Column(
             modifier = Modifier

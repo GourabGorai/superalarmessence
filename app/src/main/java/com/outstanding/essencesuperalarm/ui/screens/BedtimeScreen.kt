@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.outstanding.essencesuperalarm.ui.components.DotMatrixHeaderTitle
 import com.outstanding.essencesuperalarm.ui.theme.NothingBlack
+import com.outstanding.essencesuperalarm.ui.theme.LocalAppPalette
 import com.outstanding.essencesuperalarm.ui.theme.NothingCardBg
 import com.outstanding.essencesuperalarm.ui.theme.NothingDarkSurface
 import com.outstanding.essencesuperalarm.ui.theme.NothingRedAccent
@@ -47,9 +48,11 @@ import com.outstanding.essencesuperalarm.ui.theme.NothingTextWhite
 fun BedtimeScreen() {
     var bedtimeEnabled by remember { mutableStateOf(true) }
 
+    val palette = LocalAppPalette.current
+
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = NothingBlack
+        color = palette.screenBackground
     ) {
         Column(
             modifier = Modifier
@@ -66,7 +69,7 @@ fun BedtimeScreen() {
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = NothingCardBg),
+                colors = CardDefaults.cardColors(containerColor = palette.cardBackground),
                 shape = RoundedCornerShape(24.dp)
             ) {
                 Column(
